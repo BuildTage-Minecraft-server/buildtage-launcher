@@ -32,7 +32,7 @@ const fs = require('fs')
 const isDev = require('./app/assets/js/isdev')
 const path = require('path')
 const semver = require('semver')
-const { pathToFileURL } = require('url')
+const { pathToFileURL, fileURLToPath } = require('url')
 const LangLoader = require('./app/assets/js/langloader')
 const ConfigManager = require('./app/assets/js/configmanager')
 const { DistroAPI } = require('./app/assets/js/distromanager')
@@ -40,6 +40,7 @@ const ModStoreManager = require('./app/assets/js/modstoremanager')
 const pjson = require('./package.json')
 const { Client: DiscordRPCClient } = require('@visoftware/discord-rpc')
 const LogReporter = require('./app/assets/js/logreporter')
+const { openExternal } = require('./app/assets/js/externalurl')
 
 if(!isDev && process.argv.some(arg => /^--(?:remote-debugging|inspect|debug|js-flags)/.test(arg))) {
     app.exit(1)
@@ -343,37 +344,147 @@ ipcMain.on('discord-rpc-shutdown', (_event) => {
 let suppressDialogIPC = false
 let ranInitialDialogs = false
 
+const APP_DIR = path.join(__dirname, 'app')
+const MODSTORE_PAGE_PATH = path.join(APP_DIR, 'modstore.ejs')
+const SERVER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+const MODSTORE_LOG_LEVELS = new Set(['info', 'warn', 'error', 'debug'])
+
+function normalizePath(value) {
+    const resolved = path.resolve(value)
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+function isLocalAppUrl(value) {
+    try {
+        const url = new URL(value)
+        if (url.protocol !== 'file:') {
+            return false
+        }
+        return normalizePath(fileURLToPath(url)).startsWith(normalizePath(APP_DIR) + path.sep)
+    } catch {
+        return false
+    }
+}
+
+function hardenWebContents(contents) {
+    contents.on('will-attach-webview', (event) => event.preventDefault())
+    contents.on('will-navigate', (event, url) => {
+        const target = event.url || url
+        if (!isLocalAppUrl(target)) {
+            event.preventDefault()
+            openExternal(target)
+        }
+    })
+    contents.on('will-redirect', (event, url) => {
+        if (!isLocalAppUrl(event.url || url)) {
+            event.preventDefault()
+        }
+    })
+    contents.setWindowOpenHandler(({ url }) => {
+        openExternal(url)
+        return { action: 'deny' }
+    })
+}
+
+function isModStoreSender(event) {
+    const frame = event.senderFrame
+    if (!frame || frame.parent || !modStoreWin || modStoreWin.isDestroyed()) {
+        return false
+    }
+    if (event.sender !== modStoreWin.webContents) {
+        return false
+    }
+    try {
+        return normalizePath(fileURLToPath(frame.url)) === normalizePath(MODSTORE_PAGE_PATH)
+    } catch {
+        return false
+    }
+}
+
+function handleModStore(channel, handler) {
+    ipcMain.handle(channel, (event, ...args) => {
+        if (!isModStoreSender(event)) {
+            throw new Error('Untrusted IPC sender')
+        }
+        return handler(event, ...args)
+    })
+}
+
+function onModStore(channel, listener) {
+    ipcMain.on(channel, (event, ...args) => {
+        if (isModStoreSender(event)) {
+            listener(event, ...args)
+        }
+    })
+}
+
+function resolveModsDir(serverId) {
+    const instanceDir = ConfigManager.getInstanceDirectory()
+    if (!instanceDir || typeof serverId !== 'string' || !SERVER_ID_PATTERN.test(serverId)) {
+        throw new Error('Instance directory or server ID is not available')
+    }
+
+    const root = path.resolve(instanceDir)
+    const modsDir = path.resolve(root, serverId, 'mods')
+    if (!modsDir.startsWith(root + path.sep)) {
+        throw new Error('Invalid server ID')
+    }
+    return modsDir
+}
+
+function queryModStoreLang(key, placeholders) {
+    try {
+        const values = placeholders && typeof placeholders === 'object' ? placeholders : undefined
+        return LangLoader.queryJS(String(key), values)
+    } catch {
+        return String(key)
+    }
+}
+
+ipcMain.on('modstore-query-lang', (event, key, placeholders) => {
+    event.returnValue = isModStoreSender(event) ? queryModStoreLang(key, placeholders) : ''
+})
+
+handleModStore('modstore-open-external', async (event, url) => {
+    if (!await openExternal(url)) {
+        throw new Error('Only http and https URLs are allowed')
+    }
+})
+
 // Mod Store window IPC handler
 ipcMain.on('open-mod-store', () => {
     createModStoreWindow()
 })
 
 // IPC handlers for modstore
-ipcMain.handle('modstore-get-common-directory', () => {
+handleModStore('modstore-get-common-directory', () => {
     return ConfigManager.getCommonDirectory()
 })
 
-ipcMain.handle('modstore-get-instance-directory', () => {
+handleModStore('modstore-get-instance-directory', () => {
     return ConfigManager.getInstanceDirectory()
 })
 
-ipcMain.handle('modstore-is-modstore-enabled', () => {
+handleModStore('modstore-is-modstore-enabled', () => {
     return ConfigManager.isModStoreEnabled()
 })
 
-ipcMain.handle('modstore-get-selected-server', () => {
+handleModStore('modstore-get-selected-server', () => {
     // hacky way to refresh the config in case it was changed before sending the reply. 
     // TODO: Make this more politically correct by adding a refresh method to the ConfigManager.
     ConfigManager.load() 
     return ConfigManager.getSelectedServer()
 })
 
-ipcMain.handle('modstore-set-selected-server', (event, id) => {
+handleModStore('modstore-set-selected-server', (event, id) => {
+    if (typeof id !== 'string' || !SERVER_ID_PATTERN.test(id)) {
+        throw new Error('Invalid server ID')
+    }
     ConfigManager.setSelectedServer(id)
     ConfigManager.save()
 })
 
-ipcMain.handle('modstore-get-server-by-id', async (event, id) => {
+handleModStore('modstore-get-server-by-id', async (event, id) => {
     DistroAPI['commonDir'] = ConfigManager.getCommonDirectory()
     DistroAPI['instanceDir'] = ConfigManager.getInstanceDirectory()
     DistroAPI['authHeaders'] = require('./app/assets/js/apiconstants').DISTRO_AUTH_HEADERS
@@ -389,25 +500,28 @@ ipcMain.on('logs-report-request', (event) => {
     LogReporter.sendReport(BrowserWindow.fromWebContents(event.sender))
 })
 
-ipcMain.on('modstore-log', (event, level, message) => {
+onModStore('modstore-log', (event, level, message) => {
+    if (!MODSTORE_LOG_LEVELS.has(level)) {
+        return
+    }
     const { LoggerUtil } = require('@visoftware/vis-launcher-core')
     const logger = LoggerUtil.getLogger('ModStore')
-    logger[level](message)
+    logger[level](String(message).slice(0, 2000))
 })
 
-ipcMain.on('modstore-window-close', (event) => {
+onModStore('modstore-window-close', (event) => {
     if (modStoreWin && !modStoreWin.isDestroyed()) {
         modStoreWin.close()
     }
 })
 
-ipcMain.on('modstore-window-minimize', (event) => {
+onModStore('modstore-window-minimize', (event) => {
     if (modStoreWin && !modStoreWin.isDestroyed()) {
         modStoreWin.minimize()
     }
 })
 
-ipcMain.on('modstore-window-maximize', (event) => {
+onModStore('modstore-window-maximize', (event) => {
     if (modStoreWin && !modStoreWin.isDestroyed()) {
         if (modStoreWin.isMaximized()) {
             modStoreWin.unmaximize()
@@ -418,45 +532,39 @@ ipcMain.on('modstore-window-maximize', (event) => {
 })
 
 // ModStoreManager delegated handlers
-ipcMain.handle('modstore-search-mods', async (event, options) => {
+handleModStore('modstore-search-mods', async (event, options) => {
     return await ModStoreManager.searchMods(options)
 })
 
-ipcMain.handle('modstore-get-mod-details', async (event, modId) => {
+handleModStore('modstore-get-mod-details', async (event, modId) => {
     return await ModStoreManager.getModDetails(modId)
 })
 
-ipcMain.handle('modstore-get-mod-versions', async (event, modId, options) => {
+handleModStore('modstore-get-mod-versions', async (event, modId, options) => {
     return await ModStoreManager.getModVersions(modId, options)
 })
 
-ipcMain.handle('modstore-get-version-details', async (event, versionId) => {
+handleModStore('modstore-get-version-details', async (event, versionId) => {
     return await ModStoreManager.getVersionDetails(versionId)
 })
 
-ipcMain.handle('modstore-get-categories', async () => {
+handleModStore('modstore-get-categories', async () => {
     return await ModStoreManager.getCategories()
 })
 
-ipcMain.handle('modstore-get-loaders', async () => {
+handleModStore('modstore-get-loaders', async () => {
     return await ModStoreManager.getLoaders()
 })
 
-ipcMain.handle('modstore-get-game-versions', async () => {
+handleModStore('modstore-get-game-versions', async () => {
     return await ModStoreManager.getGameVersions()
 })
 
-ipcMain.handle('modstore-scan-user-mods', async (event, serverId) => {
-    const instanceDir = ConfigManager.getInstanceDirectory()
+handleModStore('modstore-scan-user-mods', async (event, serverId) => {
     const fs = require('fs-extra')
-    const path = require('path')
-
-    if (!instanceDir || !serverId) {
-        return []
-    }
 
     try {
-        const modsDir = path.join(instanceDir, serverId, 'mods')
+        const modsDir = resolveModsDir(serverId)
         if (await fs.pathExists(modsDir)) {
             const files = await fs.readdir(modsDir)
             return files.filter((f) => f.endsWith('.jar')).map((f) => f.toLowerCase())
@@ -470,28 +578,12 @@ ipcMain.handle('modstore-scan-user-mods', async (event, serverId) => {
     return []
 })
 
-ipcMain.handle('modstore-install-mod', async (event, version, serverId) => {
-    const instanceDir = ConfigManager.getInstanceDirectory()
-    const path = require('path')
-
-    if (!instanceDir || !serverId) {
-        throw new Error('Instance directory or server ID is not available')
-    }
-
-    const modsDir = path.join(instanceDir, serverId, 'mods')
-    return await ModStoreManager.installMod(version, modsDir)
+handleModStore('modstore-install-mod', async (event, version, serverId) => {
+    return await ModStoreManager.installMod(version, resolveModsDir(serverId))
 })
 
-ipcMain.handle('modstore-remove-mod', async (event, modSlug, serverId, filesToRemove) => {
-    const instanceDir = ConfigManager.getInstanceDirectory()
-    const path = require('path')
-
-    if (!instanceDir || !serverId) {
-        throw new Error('Instance directory or server ID is not available')
-    }
-
-    const modsDir = path.join(instanceDir, serverId, 'mods')
-    return await ModStoreManager.removeMod(modSlug, modsDir, filesToRemove)
+handleModStore('modstore-remove-mod', async (event, modSlug, serverId, filesToRemove) => {
+    return await ModStoreManager.removeMod(modSlug, resolveModsDir(serverId), filesToRemove)
 })
 
 // Disable hardware acceleration.
@@ -528,6 +620,7 @@ function createWindow() {
         backgroundColor: '#08090f'
     })
     remoteMain.enable(win.webContents)
+    hardenWebContents(win.webContents)
     LogReporter.watch(win)
 
     if(!isDev) {
@@ -588,6 +681,7 @@ function createSplashWindow() {
         }
     })
     remoteMain.enable(splashWin.webContents)
+    hardenWebContents(splashWin.webContents)
     LogReporter.watch(splashWin)
     splashWin.removeMenu()
     splashWin.loadURL(pathToFileURL(path.join(__dirname, 'app', 'splash.ejs')).toString())
@@ -622,10 +716,11 @@ function createModStoreWindow() {
             nodeIntegration: false,
             contextIsolation: true,
             preload: path.join(__dirname, 'app', 'assets', 'js', 'modstore-preload.js'),
-            sandbox: false,
+            sandbox: true,
             devTools: isDev
         }
     })
+    hardenWebContents(modStoreWin.webContents)
 
     const data = {
         lang: (str, placeHolders) => LangLoader.queryEJS(str, placeHolders),
@@ -803,6 +898,7 @@ if (!gotTheLock) {
                     }
                 })
                 remoteMain.enable(canaryWinEarly.webContents)
+                hardenWebContents(canaryWinEarly.webContents)
                 ejse.data('lang', (str, placeHolders) => LangLoader.queryEJS(str, placeHolders))
                 const canaryWebsiteURL = LangLoader.queryEJS('landing.canaryWebsiteURL')
                 ejse.data('websiteURL', canaryWebsiteURL)
@@ -1008,6 +1104,7 @@ if (!gotTheLock) {
                     }
                 })
                 remoteMain.enable(canaryWin.webContents)
+                hardenWebContents(canaryWin.webContents)
 
                 ejse.data('lang', (str, placeHolders) => LangLoader.queryEJS(str, placeHolders))
                 const canaryWebsiteURL = LangLoader.queryEJS('landing.canaryWebsiteURL')

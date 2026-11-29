@@ -25,8 +25,86 @@ const { LoggerUtil } = require('@visoftware/vis-launcher-core')
 const fs = require('fs-extra')
 const path = require('path')
 const got = require('got')
+const crypto = require('crypto')
+const { Transform } = require('stream')
+const { pipeline } = require('stream/promises')
 
 const logger = LoggerUtil.getLogger('ModStoreManager')
+
+const ALLOWED_DOWNLOAD_HOSTS = new Set(['cdn.modrinth.com', new URL(API_BASE_URL).hostname])
+const MAX_MOD_SIZE = 512 * 1024 * 1024
+const MAX_SLUG_MATCHES = 5
+const SLUG_PATTERN = /^[a-z0-9][a-z0-9_.+-]{2,63}$/
+const SLUG_BOUNDARY = /[-_+. ([]/
+
+function encodePathId(value) {
+    if (typeof value !== 'string' || value.length === 0 || value.length > 128 || value === '.' || value === '..') {
+        throw new Error('Invalid identifier')
+    }
+    return encodeURIComponent(value)
+}
+
+function isSafeJarName(name) {
+    return typeof name === 'string'
+        && name.length > 4
+        && name.length <= 255
+        && name === path.basename(name)
+        && !/[\\/:*?"<>|\u0000-\u001f]/.test(name)
+        && !/[. ]$/.test(name)
+        && name.endsWith('.jar')
+}
+
+function parseDownloadUrl(value) {
+    let url
+    try {
+        url = new URL(value)
+    } catch {
+        throw new Error('Invalid download URL')
+    }
+
+    if (url.protocol !== 'https:' || url.username || url.password || !ALLOWED_DOWNLOAD_HOSTS.has(url.hostname)) {
+        throw new Error('Untrusted download host')
+    }
+
+    return url
+}
+
+function pickChecksum(hashes) {
+    if (hashes && typeof hashes.sha512 === 'string' && /^[a-f0-9]{128}$/i.test(hashes.sha512)) {
+        return { algorithm: 'sha512', expected: hashes.sha512.toLowerCase() }
+    }
+    if (hashes && typeof hashes.sha1 === 'string' && /^[a-f0-9]{40}$/i.test(hashes.sha1)) {
+        return { algorithm: 'sha1', expected: hashes.sha1.toLowerCase() }
+    }
+    throw new Error('Mod file has no usable checksum')
+}
+
+async function hashFile(filePath, algorithm) {
+    const hash = crypto.createHash(algorithm)
+    for await (const chunk of fs.createReadStream(filePath)) {
+        hash.update(chunk)
+    }
+    return hash.digest('hex')
+}
+
+function matchFilesBySlug(files, modSlug) {
+    const slug = typeof modSlug === 'string' ? modSlug.toLowerCase() : ''
+    if (!SLUG_PATTERN.test(slug)) {
+        return []
+    }
+
+    const matches = files.filter((file) => {
+        const name = file.toLowerCase()
+        return name.startsWith(slug) && SLUG_BOUNDARY.test(name.charAt(slug.length))
+    })
+
+    if (matches.length > MAX_SLUG_MATCHES) {
+        logger.warn(`Refusing to remove ${matches.length} files for slug: ${slug}`)
+        return []
+    }
+
+    return matches
+}
 
 class ModStoreManager {
     constructor() {
@@ -132,7 +210,7 @@ class ModStoreManager {
      * @returns {Promise<object>} Mod details
      */
     async getModDetails(modId) {
-        const mod = await this._apiRequest(`/${modId}`)
+        const mod = await this._apiRequest(`/${encodePathId(modId)}`)
         
         // Ensure we only return mods, not modpacks
         if (mod && mod.project_type !== 'mod') {
@@ -158,7 +236,7 @@ class ModStoreManager {
         // Remove undefined params
         Object.keys(params).forEach(key => params[key] === undefined && delete params[key])
 
-        return await this._apiRequest(`/${modId}/versions`, params)
+        return await this._apiRequest(`/${encodePathId(modId)}/versions`, params)
     }
 
     /**
@@ -167,7 +245,7 @@ class ModStoreManager {
      * @returns {Promise<object>} Version details
      */
     async getVersionDetails(versionId) {
-        return await this._apiRequest(`/version/${versionId}`)
+        return await this._apiRequest(`/version/${encodePathId(versionId)}`)
     }
 
     /**
@@ -200,35 +278,99 @@ class ModStoreManager {
      * @param {string} modsDir Path to mods directory
      * @returns {Promise<string>} Path to installed mod file
      */
-    async installMod(version, modsDir) {
-        try {
-            await fs.ensureDir(modsDir)
+    async _resolveVersion(version) {
+        const versionId = version && version.id
+        if (typeof versionId !== 'string') {
+            throw new Error('Invalid version identifier')
+        }
 
-            const primaryFile = version.files.find(f => f.primary) || version.files[0]
+        let resolved = null
+        try {
+            resolved = await this.getVersionDetails(versionId)
+        } catch (error) {
+            logger.warn(`Version lookup failed for ${versionId}:`, error.message)
+        }
+
+        if (!resolved || resolved.id !== versionId) {
+            const projectId = version.project_id
+            const versions = typeof projectId === 'string' ? await this.getModVersions(projectId) : []
+            resolved = Array.isArray(versions) ? versions.find(candidate => candidate && candidate.id === versionId) : null
+        }
+
+        if (!resolved || !Array.isArray(resolved.files) || resolved.files.length === 0) {
+            throw new Error('Version metadata is not available')
+        }
+
+        return resolved
+    }
+
+    async installMod(version, modsDir) {
+        let tempPath = null
+        try {
+            const trusted = await this._resolveVersion(version)
+            const primaryFile = trusted.files.find(f => f && f.primary) || trusted.files[0]
             if (!primaryFile) {
                 throw new Error('No file available for download')
             }
 
-            const filePath = path.join(modsDir, primaryFile.filename)
-            
-            if (await fs.pathExists(filePath)) {
+            if (!isSafeJarName(primaryFile.filename)) {
+                throw new Error('Invalid mod filename')
+            }
+            const downloadUrl = parseDownloadUrl(primaryFile.url)
+            const { algorithm, expected } = pickChecksum(primaryFile.hashes)
+
+            await fs.ensureDir(modsDir)
+            const resolvedDir = path.resolve(modsDir)
+            const filePath = path.resolve(resolvedDir, primaryFile.filename)
+            if (path.dirname(filePath) !== resolvedDir) {
+                throw new Error('Path traversal blocked')
+            }
+
+            if (await fs.pathExists(filePath) && await hashFile(filePath, algorithm) === expected) {
                 return filePath
             }
 
-            const downloadStream = got.stream(primaryFile.url)
-            const fileWriterStream = fs.createWriteStream(filePath)
-
-            return new Promise((resolve, reject) => {
-                downloadStream.pipe(fileWriterStream)
-                
-                fileWriterStream.on('finish', () => {
-                    resolve(filePath)
-                })
-                
-                downloadStream.on('error', reject)
-                fileWriterStream.on('error', reject)
+            tempPath = `${filePath}.${crypto.randomBytes(6).toString('hex')}.part`
+            const hash = crypto.createHash(algorithm)
+            let received = 0
+            const meter = new Transform({
+                transform(chunk, encoding, callback) {
+                    received += chunk.length
+                    if (received > MAX_MOD_SIZE) {
+                        callback(new Error('Mod file is too large'))
+                        return
+                    }
+                    hash.update(chunk)
+                    callback(null, chunk)
+                }
             })
+
+            await pipeline(
+                got.stream(downloadUrl.href, {
+                    timeout: { connect: 15000, socket: 60000 },
+                    hooks: {
+                        beforeRedirect: [
+                            (options) => {
+                                parseDownloadUrl(options.url.href)
+                            }
+                        ]
+                    }
+                }),
+                meter,
+                fs.createWriteStream(tempPath)
+            )
+
+            if (hash.digest('hex') !== expected) {
+                throw new Error('Downloaded file failed the integrity check')
+            }
+
+            await fs.move(tempPath, filePath, { overwrite: true })
+            tempPath = null
+            return filePath
         } catch (error) {
+            if (tempPath) {
+                await fs.remove(tempPath).catch(() => {})
+            }
             logger.error('Failed to install mod:', error.message)
             throw error
         }
@@ -247,42 +389,25 @@ class ModStoreManager {
                 return 0
             }
 
-            let removedCount = 0
+            const files = (await fs.readdir(modsDir)).filter(file => file.endsWith('.jar'))
+            let targets
 
-            // If specific files are provided, remove only those
-            if (filesToRemove && Array.isArray(filesToRemove) && filesToRemove.length > 0) {
-                const files = await fs.readdir(modsDir)
-                
-                for (const targetFile of filesToRemove) {
-                    if (files.includes(targetFile) && targetFile.endsWith('.jar')) {
-                        const filePath = path.join(modsDir, targetFile)
-                        await fs.remove(filePath)
-                        removedCount++
-                    }
-                }
+            if (Array.isArray(filesToRemove) && filesToRemove.length > 0) {
+                const requested = new Set(filesToRemove.filter(name => typeof name === 'string').map(name => name.toLowerCase()))
+                targets = files.filter(file => requested.has(file.toLowerCase()))
             } else {
-                // Fall back to slug-based matching if no specific files provided
-                const files = await fs.readdir(modsDir)
-
-                // Find files that contain the mod slug (case-insensitive)
-                // Most mod files are named like "modslug-version.jar"
-                const modSlugLower = modSlug.toLowerCase()
-                
-                for (const file of files) {
-                    const fileLower = file.toLowerCase()
-                    if (fileLower.includes(modSlugLower) && file.endsWith('.jar')) {
-                        const filePath = path.join(modsDir, file)
-                        await fs.remove(filePath)
-                        removedCount++
-                    }
-                }
+                targets = matchFilesBySlug(files, modSlug)
             }
 
-            if (removedCount === 0) {
+            for (const file of targets) {
+                await fs.remove(path.join(modsDir, file))
+            }
+
+            if (targets.length === 0) {
                 logger.warn(`No files found matching mod slug: ${modSlug}`)
             }
 
-            return removedCount
+            return targets.length
         } catch (error) {
             logger.error('Failed to remove mod:', error.message)
             throw error

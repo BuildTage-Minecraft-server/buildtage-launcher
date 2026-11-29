@@ -19,7 +19,8 @@
     Website: https://visoftware.dev
 */
 
-const { ipcRenderer, shell } = require('electron')
+const { ipcRenderer } = require('electron')
+const { openExternal } = require('./assets/js/externalurl')
 
 window.addEventListener('DOMContentLoaded', () => {
     const acceptBtn = document.getElementById('acceptBtn')
@@ -63,7 +64,7 @@ window.addEventListener('DOMContentLoaded', () => {
         const a = ev.target.closest && ev.target.closest('a')
         if (a && a.href) {
             ev.preventDefault()
-            try { shell.openExternal(a.href) } catch (e) { /* noop */ }
+            openExternal(a.href)
         }
     })
 

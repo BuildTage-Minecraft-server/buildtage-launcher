@@ -34,6 +34,7 @@ const isDev                          = require('./assets/js/isdev')
 const { LoggerUtil }                 = require('@visoftware/vis-launcher-core')
 const Lang                           = require('./assets/js/langloader')
 const ChristmasSnowflakes            = require('./assets/js/christmassnowflakes')
+const { openExternal }               = require('./assets/js/externalurl')
 
 const loggerUICore             = LoggerUtil.getLogger('UICore')
 const loggerAutoUpdater        = LoggerUtil.getLogger('AutoUpdater')
@@ -232,7 +233,7 @@ document.addEventListener('readystatechange', function () {
  */
 $(document).on('click', 'a[href^="http"]', function(event) {
     event.preventDefault()
-    shell.openExternal(this.href)
+    openExternal(this.href)
 })
 
 /**

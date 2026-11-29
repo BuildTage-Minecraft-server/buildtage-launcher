@@ -1324,7 +1324,7 @@ function populateSettingsUpdateInformation(data){
         
         if(process.platform === 'darwin'){
             settingsUpdateButtonStatus(Lang.queryJS('settings.updates.downloadButton'), false, () => {
-                shell.openExternal(data.darwindownload)
+                require('./assets/js/externalurl').openExternal(data.darwindownload)
             })
         } else {
             settingsUpdateButtonStatus(Lang.queryJS('settings.updates.downloadingButton'), true)

@@ -20,14 +20,7 @@
     Website: https://visoftware.dev
 */
 
-const { contextBridge, ipcRenderer, shell } = require('electron')
-const LangLoader = require('./langloader')
-
-try {
-    LangLoader.setupLanguage()
-} catch (error) {
-    console.error('Failed to setup language in modstore-preload:', error)
-}
+const { contextBridge, ipcRenderer } = require('electron')
 
 /**
  * Exposed API for the mod store window
@@ -68,14 +61,11 @@ const modstoreAPI = {
     // Open external URLs
     openExternal: (url) => {
         if (typeof url !== 'string') return Promise.reject(new Error('URL must be a string'))
-        if (!url.startsWith('https://') && !url.startsWith('http://')) {
-            return Promise.reject(new Error('Only http and https URLs are allowed'))
-        }
-        return shell.openExternal(url)
+        return ipcRenderer.invoke('modstore-open-external', url)
     },
 
     // Language queries
-    queryLang: (key, placeholders) => LangLoader.queryJS(key, placeholders),
+    queryLang: (key, placeholders) => ipcRenderer.sendSync('modstore-query-lang', key, placeholders),
 
     // Forwarded to main process logger
     log: (level, message) => ipcRenderer.send('modstore-log', level, message),

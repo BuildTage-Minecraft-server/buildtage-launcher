@@ -191,7 +191,7 @@ function showError(message) {
         resultsContainer.innerHTML = `
             <div style="text-align: center; padding: 60px 20px; color: #ff6b6b;">
                 <h2 style="margin-bottom: 16px;">Error</h2>
-                <p>${message}</p>
+                <p>${escapeHtml(String(message))}</p>
             </div>
         `
     }
@@ -526,9 +526,7 @@ function renderCategories(categories) {
 
         item.innerHTML = `
             <div class="modStoreFilterCheckbox"></div>
-            <span class="modStoreFilterLabel">${formatCategoryName(
-        category.name,
-    )}</span>
+            <span class="modStoreFilterLabel">${escapeHtml(formatCategoryName(category.name))}</span>
         `
         item.addEventListener('click', () => toggleCategory(category.name))
         container.appendChild(item)
@@ -552,9 +550,7 @@ function renderLoaders(loaders) {
 
         item.innerHTML = `
             <div class="modStoreFilterCheckbox"></div>
-            <span class="modStoreFilterLabel">${formatLoaderName(
-        loader.name,
-    )}</span>
+            <span class="modStoreFilterLabel">${escapeHtml(formatLoaderName(loader.name))}</span>
         `
         item.addEventListener('click', () => toggleLoader(loader.name))
         container.appendChild(item)
@@ -578,7 +574,7 @@ function renderGameVersions(versions) {
 
         item.innerHTML = `
             <div class="modStoreFilterCheckbox"></div>
-            <span class="modStoreFilterLabel">${version.version}</span>
+            <span class="modStoreFilterLabel">${escapeHtml(String(version.version))}</span>
         `
         item.addEventListener('click', () => toggleVersion(version.version))
         container.appendChild(item)
@@ -594,7 +590,7 @@ function toggleCategory(category) {
     }
 
     document
-        .querySelector(`[data-category="${category}"]`)
+        .querySelector(`[data-category="${CSS.escape(category)}"]`)
         .classList.toggle('active')
     resetAndSearch()
 }
@@ -613,7 +609,7 @@ function toggleLoader(loader) {
     }
 
     document
-        .querySelector(`[data-loader="${loader}"]`)
+        .querySelector(`[data-loader="${CSS.escape(loader)}"]`)
         .classList.toggle('active')
     resetAndSearch()
 }
@@ -632,7 +628,7 @@ function toggleVersion(version) {
     }
 
     document
-        .querySelector(`[data-version="${version}"]`)
+        .querySelector(`[data-version="${CSS.escape(version)}"]`)
         .classList.toggle('active')
     resetAndSearch()
 }
@@ -882,7 +878,7 @@ function renderResults(mods) {
                 formattedDescription: escapeHtml(mod.description),
                 formattedDownloads: formatNumber(mod.downloads),
                 formattedFollows: formatNumber(mod.follows),
-                formattedCategory: formatCategoryName(category),
+                formattedCategory: escapeHtml(formatCategoryName(category)),
                 installedBadge: isInstalled
                     ? '<span class="modStoreInstalledBadge"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" width="8" height="8" fill="currentColor"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"/></svg>Installed</span>'
                     : '',
@@ -1002,7 +998,7 @@ function createModCard(mod) {
     card.className = 'modStoreCard'
 
     const iconUrl =
-    mod.icon_url ||
+    safeImageUrl(mod.icon_url) ||
     'data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect fill=%27%238b5cf6%27 width=%27100%27 height=%27100%27/%3E%3Ccircle cx=%2750%27 cy=%2750%27 r=%2735%27 fill=%27none%27 stroke=%27white%27 stroke-width=%274%27/%3E%3Ctext x=%2750%27 y=%2765%27 font-size=%2748%27 font-weight=%27bold%27 fill=%27white%27 text-anchor=%27middle%27 font-family=%27sans-serif%27%3E%3F%3C/text%3E%3C/svg%3E'
 
     const categories = (mod.categories || []).filter(
@@ -1018,7 +1014,7 @@ function createModCard(mod) {
 
     card.innerHTML = `
         <div class="modStoreCardHeader">
-            <img data-src="${iconUrl}" alt="${escapeHtml(
+            <img data-src="${escapeHtml(iconUrl)}" alt="${escapeHtml(
     mod.title,
 )}" class="modStoreCardIcon">
             <div class="modStoreCardInfo">
@@ -1051,9 +1047,7 @@ function createModCard(mod) {
                 </div>
             </div>
             <div class="modStoreCardTags">
-                <span class="modStoreCardTag">${formatCategoryName(
-        category,
-    )}</span>
+                <span class="modStoreCardTag">${escapeHtml(formatCategoryName(category))}</span>
             </div>
         </div>
     `
@@ -1167,14 +1161,17 @@ function renderModDetails(mod, versions) {
         installedInfo?.source === 'distribution'
             ? modstoreAPI.queryLang('modstore.managedByAdmin')
             : `${checkIcon} ${modstoreAPI.queryLang('modstore.installedBadge')}`
-            titleEl.innerHTML = `${mod.title} <span class="modStoreInstalledBadge">${badgeText}</span>`
+            const badgeEl = document.createElement('span')
+            badgeEl.className = 'modStoreInstalledBadge'
+            badgeEl.innerHTML = badgeText
+            titleEl.append(' ', badgeEl)
         }
     }
 
     const iconEl = document.getElementById('modStoreModalIcon')
     if (iconEl) {
         const iconUrl =
-      mod.icon_url ||
+      safeImageUrl(mod.icon_url) ||
       'data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect fill=%27%238b5cf6%27 width=%27100%27 height=%27100%27/%3E%3Ccircle cx=%2750%27 cy=%2750%27 r=%2735%27 fill=%27none%27 stroke=%27white%27 stroke-width=%274%27/%3E%3Ctext x=%2750%27 y=%2765%27 font-size=%2748%27 font-weight=%27bold%27 fill=%27white%27 text-anchor=%27middle%27 font-family=%27sans-serif%27%3E%3F%3C/text%3E%3C/svg%3E'
         iconEl.src = iconUrl
         iconEl.onerror = () => {
@@ -1248,9 +1245,9 @@ function renderModDetails(mod, versions) {
 
     const sourceContainer = document.getElementById('modStoreModalSource')
     if (sourceContainer) {
-        const projectUrl = `https://modrinth.com/mod/${mod.slug}`
+        const projectUrl = `https://modrinth.com/mod/${encodeURIComponent(mod.slug)}`
         sourceContainer.innerHTML = modstoreAPI.queryLang('modstore.dataProvidedBy', {
-            provider: `<a href="#" class="modStoreModalLink" data-external-url="${projectUrl}">Modrinth</a>`,
+            provider: `<a href="#" class="modStoreModalLink" data-external-url="${escapeHtml(projectUrl)}">Modrinth</a>`,
         })
     }
 
@@ -1383,12 +1380,10 @@ function renderVersionsList(versions) {
         version.name,
     )}</span>
                 ${versionBadge}
-                <span class="modStoreVersionType">${version.version_type}</span>
+                <span class="modStoreVersionType">${escapeHtml(String(version.version_type))}</span>
             </div>
             <div class="modStoreVersionInfo">
-                ${version.game_versions.join(', ')} • ${version.loaders.join(
-    ', ',
-)} • ${formatDate(version.date_published)}
+                ${escapeHtml(version.game_versions.join(', '))} • ${escapeHtml(version.loaders.join(', '))} • ${formatDate(version.date_published)}
             </div>
         `
 
@@ -1504,8 +1499,9 @@ async function installSelectedMod() {
                             }
                         }
                     }
+                    const knownNames = new Set(possibleFilenames.map(name => name.toLowerCase()))
                     filesToRemove = modStoreState.userModFiles.filter(installed =>
-                        possibleFilenames.includes(installed)
+                        knownNames.has(installed)
                     )
                 }
             } catch (error) {
@@ -1569,7 +1565,7 @@ async function installSelectedMod() {
                 if (!modStoreState.supportPromptShown && modStoreState.selectedMod) {
                     modStoreState.supportPromptShown = true
                     const mod = modStoreState.selectedMod
-                    const modPageUrl = `https://modrinth.com/mod/${mod.slug}`
+                    const modPageUrl = `https://modrinth.com/mod/${encodeURIComponent(mod.slug)}`
 
                     showSupportPrompt(mod.title, modPageUrl)
                 } else {
@@ -1637,8 +1633,9 @@ async function removeSelectedMod() {
                 }
 
                 // Match installed files against possible filenames
+                const knownNames = new Set(possibleFilenames.map(name => name.toLowerCase()))
                 filesToRemove = modStoreState.userModFiles.filter(installed =>
-                    possibleFilenames.includes(installed)
+                    knownNames.has(installed)
                 )
 
                 logger.debug(`Matched ${filesToRemove.length} files for removal: ${filesToRemove.join(', ')}`)
@@ -1897,6 +1894,16 @@ function escapeHtml(text) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;')
+}
+
+function safeImageUrl(url) {
+    if (typeof url !== 'string') return ''
+    try {
+        const parsed = new URL(url)
+        return parsed.protocol === 'https:' ? parsed.href : ''
+    } catch {
+        return ''
+    }
 }
 
 function translateElement(el) {
