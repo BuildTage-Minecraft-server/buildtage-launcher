@@ -61,12 +61,13 @@ const launch_details          = document.getElementById('launch_details')
 const launch_progress         = document.getElementById('launch_progress')
 const launch_progress_label   = document.getElementById('launch_progress_label')
 const launch_details_text     = document.getElementById('launch_details_text')
+const landing_container       = document.getElementById('landingContainer')
 const launch_bar              = document.getElementById('bottomBar')
-const launch_countdown_sub    = document.getElementById('launch_countdown_sub')
-const countdown_days          = document.getElementById('cdDays')
-const countdown_hours         = document.getElementById('cdHours')
-const countdown_minutes       = document.getElementById('cdMinutes')
-const countdown_seconds       = document.getElementById('cdSeconds')
+const launch_gate_date        = document.getElementById('launchGateDate')
+const gate_days               = document.getElementById('gateDays')
+const gate_hours              = document.getElementById('gateHours')
+const gate_minutes            = document.getElementById('gateMinutes')
+const gate_seconds            = document.getElementById('gateSeconds')
 const server_selection_button = document.getElementById('server_selection_button')
 const modsButton = document.getElementById('modsButton')
 const user_text               = document.getElementById('user_text')
@@ -112,19 +113,6 @@ function setLaunchPercentage(percent){
 
 function setLaunchWaiting(waiting){
     launch_bar.classList.toggle('waiting', waiting)
-}
-
-function renderLaunchCountdown(opensAt, remaining){
-    const parts = LaunchSchedule.splitCountdown(remaining)
-    const pad = value => String(value).padStart(2, '0')
-    countdown_days.textContent = pad(parts.days)
-    countdown_hours.textContent = pad(parts.hours)
-    countdown_minutes.textContent = pad(parts.minutes)
-    countdown_seconds.textContent = pad(parts.seconds)
-    launch_countdown_sub.textContent = Lang.queryJS('landing.dlAsync.countdownSub', {
-        date: LaunchSchedule.formatOpensDate(opensAt),
-        time: LaunchSchedule.formatOpensTime(opensAt)
-    })
 }
 
 function playServerClosedSound(){
@@ -739,15 +727,90 @@ leaderboardRetry.onclick = () => {
     refreshLeaderboard(true, true)
 }
 
+let leaderboardStarted = false
+
+function startLeaderboard() {
+    if(leaderboardStarted) {
+        return
+    }
+    leaderboardStarted = true
+    loadLeaderboardCache()
+    refreshLeaderboard(true, true)
+    prefetchLeaderboard()
+}
+
 setInterval(() => {
-    if(isLeaderboardVisible()) {
+    if(leaderboardStarted && isLeaderboardVisible()) {
         prefetchLeaderboard()
     }
 }, LEADERBOARD_POLL_MS)
 setInterval(updateLeaderboardSeason, 1000)
-loadLeaderboardCache()
-refreshLeaderboard(true, true)
-prefetchLeaderboard()
+
+const LAUNCH_GATE_POLL_MS = 30000
+let launchGateOpensAt = null
+let launchGateClockOffset = 0
+let launchGateBusy = false
+
+function setLaunchGateClosed(closed) {
+    landing_container.classList.toggle('gateClosed', closed)
+    landing_container.classList.toggle('gateOpen', !closed)
+    if(!closed) {
+        startLeaderboard()
+    }
+}
+
+function renderLaunchGate(remaining) {
+    const parts = LaunchSchedule.splitCountdown(remaining)
+    const pad = value => String(value).padStart(2, '0')
+    gate_days.textContent = pad(parts.days)
+    gate_hours.textContent = pad(parts.hours)
+    gate_minutes.textContent = pad(parts.minutes)
+    gate_seconds.textContent = pad(parts.seconds)
+}
+
+async function refreshLaunchGate() {
+    if(launchGateBusy) {
+        return
+    }
+    launchGateBusy = true
+    try {
+        const status = await LaunchSchedule.fetchStatus(null)
+        if(status.open) {
+            launchGateOpensAt = null
+            setLaunchGateClosed(false)
+            return
+        }
+        launchGateOpensAt = status.opensAt
+        launchGateClockOffset = status.clockOffset
+        launch_gate_date.textContent = Lang.queryJS('landing.dlAsync.gateOpens', {
+            date: LaunchSchedule.formatOpensDate(status.opensAt),
+            time: LaunchSchedule.formatOpensTime(status.opensAt)
+        })
+        renderLaunchGate(status.opensAt - (Date.now() + status.clockOffset))
+        setLaunchGateClosed(true)
+    } catch(err) {
+        loggerLanding.warn('Unable to read the launch schedule for the start screen.', err)
+        if(launchGateOpensAt == null) {
+            setLaunchGateClosed(false)
+        }
+    } finally {
+        launchGateBusy = false
+    }
+}
+
+setInterval(() => {
+    if(launchGateOpensAt == null) {
+        return
+    }
+    const remaining = launchGateOpensAt - (Date.now() + launchGateClockOffset)
+    if(remaining <= 0) {
+        refreshLaunchGate()
+        return
+    }
+    renderLaunchGate(remaining)
+}, 1000)
+setInterval(refreshLaunchGate, LAUNCH_GATE_POLL_MS)
+refreshLaunchGate()
 
 // Update Mojang Status Color
 const refreshMojangStatuses = async function(){
@@ -1034,7 +1097,6 @@ async function waitForLaunchWindow(logger) {
         while(!status.open && !status.admin) {
             const remaining = status.opensAt - (Date.now() + status.clockOffset)
             if(remaining > 0 && Date.now() < nextPoll) {
-                renderLaunchCountdown(status.opensAt, remaining)
                 await new Promise(resolve => setTimeout(resolve, 1000))
                 continue
             }

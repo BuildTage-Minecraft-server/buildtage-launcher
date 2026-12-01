@@ -4062,7 +4062,7 @@ body {
     pointer-events: none;
 }
 
-#launch_countdown {
+#launch_wait {
     display: none;
 }
 
@@ -4075,22 +4075,15 @@ body {
     display: none;
 }
 
-#bottomBar.waiting #launch_countdown {
+#bottomBar.waiting #launch_wait {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 28px;
+    gap: 5px;
     width: 100%;
 }
 
-#launch_countdown_info {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-width: 0;
-}
-
-#launch_countdown_title {
+#launch_wait_title {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -4101,7 +4094,7 @@ body {
     color: var(--bt-yellow);
 }
 
-#launch_countdown_title::before {
+#launch_wait_title::before {
     content: '';
     flex: none;
     width: 10px;
@@ -4110,42 +4103,109 @@ body {
     animation: btBlink 1.4s ease-in-out infinite;
 }
 
-#launch_countdown_sub {
+#launch_wait_sub {
     font-size: 13px;
     white-space: nowrap;
     color: var(--bt-text-dim);
 }
 
-#launch_countdown_units {
-    display: flex;
-    gap: 8px;
+#landingContainer:not(.gateOpen) #leaderboardLayer {
+    display: none;
 }
 
-.cdUnit {
+#launchGate {
+    position: absolute;
+    top: 58px;
+    right: 22px;
+    bottom: 96px;
+    left: 22px;
+    z-index: 1;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    padding: 16px 24px;
+    box-sizing: border-box;
+    background: linear-gradient(180deg, rgba(24, 29, 41, 0.94), rgba(10, 13, 20, 0.97));
+    border: 2px solid var(--bt-gold-dim);
+    box-shadow: inset 0 0 0 1px rgba(240, 180, 41, 0.22), 0 16px 40px rgba(0, 0, 0, 0.4), 0 0 28px rgba(240, 180, 41, 0.12);
+    animation: btRise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+#landingContainer.gateClosed #launchGate {
+    display: flex;
+}
+
+#launchGateTitle {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 24px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--bt-yellow);
+}
+
+#launchGateTitle::before {
+    content: '';
+    flex: none;
+    width: 12px;
+    height: 12px;
+    background: var(--bt-gold);
+    animation: btBlink 1.4s ease-in-out infinite;
+}
+
+#launchGateUnits {
+    display: flex;
+    gap: 16px;
+}
+
+.gateUnit {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    width: 72px;
-    height: 48px;
+    gap: 10px;
+    width: 168px;
+    height: 136px;
     box-sizing: border-box;
     border: 2px solid var(--bt-gold-dim);
-    background: rgba(240, 180, 41, 0.1);
+    background: rgba(240, 180, 41, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 -4px 0 rgba(0, 0, 0, 0.35);
 }
 
-.cdValue {
-    font-size: 24px;
+.gateValue {
+    font-size: 80px;
     line-height: 1;
     font-variant-numeric: tabular-nums;
     color: var(--bt-yellow);
-    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+    text-shadow: 0 4px 0 rgba(0, 0, 0, 0.5);
 }
 
-.cdLabel {
-    font-size: 11px;
+.gateLabel {
+    font-size: 15px;
     line-height: 1;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--bt-text-dim);
+}
+
+#launchGateDate {
+    font-size: 22px;
+    white-space: nowrap;
+    color: var(--bt-text);
+}
+
+#launchGateHint {
+    max-width: 640px;
+    padding: 10px 16px;
+    box-sizing: border-box;
+    font-size: 15px;
+    line-height: 1.45;
+    text-align: center;
+    color: var(--bt-text-dim);
+    background: rgba(85, 170, 85, 0.1);
+    border-left: 4px solid var(--bt-green);
 }

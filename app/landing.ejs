@@ -78,6 +78,17 @@
             </div>
         </section>
     </div>
+    <section id="launchGate">
+        <span id="launchGateTitle"><%- lang('landing.gateTitle') %></span>
+        <div id="launchGateUnits">
+            <div class="gateUnit"><span class="gateValue" id="gateDays">00</span><span class="gateLabel"><%- lang('landing.gateUnitDays') %></span></div>
+            <div class="gateUnit"><span class="gateValue" id="gateHours">00</span><span class="gateLabel"><%- lang('landing.gateUnitHours') %></span></div>
+            <div class="gateUnit"><span class="gateValue" id="gateMinutes">00</span><span class="gateLabel"><%- lang('landing.gateUnitMinutes') %></span></div>
+            <div class="gateUnit"><span class="gateValue" id="gateSeconds">00</span><span class="gateLabel"><%- lang('landing.gateUnitSeconds') %></span></div>
+        </div>
+        <span id="launchGateDate"></span>
+        <span id="launchGateHint"><%- lang('landing.gateHint') %></span>
+    </section>
     <div id="bottomBar">
         <div id="launch_content">
             <button id="server_selection_button" class="bot_label" tabindex="-1"><%- lang('landing.launchButtonPlaceholder') %></button>
@@ -96,17 +107,9 @@
                 <progress id="launch_progress" value="0" max="100"></progress>
                 <span id="launch_details_text" class="bot_label"><%- lang('landing.launchDetails') %></span>
             </div>
-            <div id="launch_countdown">
-                <div id="launch_countdown_info">
-                    <span id="launch_countdown_title"><%- lang('landing.countdownTitle') %></span>
-                    <span id="launch_countdown_sub"></span>
-                </div>
-                <div id="launch_countdown_units">
-                    <div class="cdUnit"><span class="cdValue" id="cdDays">00</span><span class="cdLabel"><%- lang('landing.countdownUnitDays') %></span></div>
-                    <div class="cdUnit"><span class="cdValue" id="cdHours">00</span><span class="cdLabel"><%- lang('landing.countdownUnitHours') %></span></div>
-                    <div class="cdUnit"><span class="cdValue" id="cdMinutes">00</span><span class="cdLabel"><%- lang('landing.countdownUnitMinutes') %></span></div>
-                    <div class="cdUnit"><span class="cdValue" id="cdSeconds">00</span><span class="cdLabel"><%- lang('landing.countdownUnitSeconds') %></span></div>
-                </div>
+            <div id="launch_wait">
+                <span id="launch_wait_title"><%- lang('landing.readyTitle') %></span>
+                <span id="launch_wait_sub"><%- lang('landing.readySub') %></span>
             </div>
         </div>
     </div>
