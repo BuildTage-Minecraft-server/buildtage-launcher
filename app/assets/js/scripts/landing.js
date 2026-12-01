@@ -61,6 +61,12 @@ const launch_details          = document.getElementById('launch_details')
 const launch_progress         = document.getElementById('launch_progress')
 const launch_progress_label   = document.getElementById('launch_progress_label')
 const launch_details_text     = document.getElementById('launch_details_text')
+const launch_bar              = document.getElementById('bottomBar')
+const launch_countdown_sub    = document.getElementById('launch_countdown_sub')
+const countdown_days          = document.getElementById('cdDays')
+const countdown_hours         = document.getElementById('cdHours')
+const countdown_minutes       = document.getElementById('cdMinutes')
+const countdown_seconds       = document.getElementById('cdSeconds')
 const server_selection_button = document.getElementById('server_selection_button')
 const modsButton = document.getElementById('modsButton')
 const user_text               = document.getElementById('user_text')
@@ -102,6 +108,33 @@ function setLaunchPercentage(percent){
     launch_progress.setAttribute('max', 100)
     launch_progress.setAttribute('value', percent)
     launch_progress_label.innerHTML = percent + '%'
+}
+
+function setLaunchWaiting(waiting){
+    launch_bar.classList.toggle('waiting', waiting)
+}
+
+function renderLaunchCountdown(opensAt, remaining){
+    const parts = LaunchSchedule.splitCountdown(remaining)
+    const pad = value => String(value).padStart(2, '0')
+    countdown_days.textContent = pad(parts.days)
+    countdown_hours.textContent = pad(parts.hours)
+    countdown_minutes.textContent = pad(parts.minutes)
+    countdown_seconds.textContent = pad(parts.seconds)
+    launch_countdown_sub.textContent = Lang.queryJS('landing.dlAsync.countdownSub', {
+        date: LaunchSchedule.formatOpensDate(opensAt),
+        time: LaunchSchedule.formatOpensTime(opensAt)
+    })
+}
+
+function playServerClosedSound(){
+    try {
+        const sound = new Audio('assets/sounds/server-closed.wav')
+        sound.volume = 0.5
+        sound.play().catch(err => loggerLanding.warn('Unable to play the server closed sound.', err))
+    } catch(err) {
+        loggerLanding.warn('Unable to play the server closed sound.', err)
+    }
 }
 
 /**
@@ -993,27 +1026,30 @@ async function waitForLaunchWindow(logger) {
 
     logger.info('Server is not open yet, waiting for the launch window.')
     setLaunchPercentage(100)
+    setLaunchWaiting(true)
+    playServerClosedSound()
     let nextPoll = Date.now() + LAUNCH_POLL_INTERVAL
 
-    while(!status.open && !status.admin) {
-        const remaining = status.opensAt - (Date.now() + status.clockOffset)
-        if(remaining > 0 && Date.now() < nextPoll) {
-            setLaunchDetails(Lang.queryJS('landing.dlAsync.waitingForServer', {
-                time: LaunchSchedule.formatOpensAt(status.opensAt),
-                countdown: LaunchSchedule.formatCountdown(remaining)
-            }))
-            await new Promise(resolve => setTimeout(resolve, 1000))
-            continue
-        }
-        nextPoll = Date.now() + LAUNCH_POLL_INTERVAL
-        try {
-            status = await LaunchSchedule.fetchStatus(status.adminError ? account : null)
-        } catch(err) {
-            logger.warn('Unable to refresh the launch schedule.', err)
-            if(remaining <= 0) {
-                return true
+    try {
+        while(!status.open && !status.admin) {
+            const remaining = status.opensAt - (Date.now() + status.clockOffset)
+            if(remaining > 0 && Date.now() < nextPoll) {
+                renderLaunchCountdown(status.opensAt, remaining)
+                await new Promise(resolve => setTimeout(resolve, 1000))
+                continue
+            }
+            nextPoll = Date.now() + LAUNCH_POLL_INTERVAL
+            try {
+                status = await LaunchSchedule.fetchStatus(status.adminError ? account : null)
+            } catch(err) {
+                logger.warn('Unable to refresh the launch schedule.', err)
+                if(remaining <= 0) {
+                    return true
+                }
             }
         }
+    } finally {
+        setLaunchWaiting(false)
     }
     return true
 }

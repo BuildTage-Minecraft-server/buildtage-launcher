@@ -96,6 +96,18 @@
                 <progress id="launch_progress" value="0" max="100"></progress>
                 <span id="launch_details_text" class="bot_label"><%- lang('landing.launchDetails') %></span>
             </div>
+            <div id="launch_countdown">
+                <div id="launch_countdown_info">
+                    <span id="launch_countdown_title"><%- lang('landing.countdownTitle') %></span>
+                    <span id="launch_countdown_sub"></span>
+                </div>
+                <div id="launch_countdown_units">
+                    <div class="cdUnit"><span class="cdValue" id="cdDays">00</span><span class="cdLabel"><%- lang('landing.countdownUnitDays') %></span></div>
+                    <div class="cdUnit"><span class="cdValue" id="cdHours">00</span><span class="cdLabel"><%- lang('landing.countdownUnitHours') %></span></div>
+                    <div class="cdUnit"><span class="cdValue" id="cdMinutes">00</span><span class="cdLabel"><%- lang('landing.countdownUnitMinutes') %></span></div>
+                    <div class="cdUnit"><span class="cdValue" id="cdSeconds">00</span><span class="cdLabel"><%- lang('landing.countdownUnitSeconds') %></span></div>
+                </div>
+            </div>
         </div>
     </div>
     <div id="image_seal_container">

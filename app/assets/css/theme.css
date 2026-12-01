@@ -486,7 +486,7 @@ body *:not(code):not(pre):not(kbd):not(samp) {
     flex-direction: column;
     align-items: stretch;
     gap: 0;
-    margin-right: 62px;
+    margin: 0 62px 0 56px;
 }
 
 #launch_details_left {
@@ -4060,4 +4060,92 @@ body {
     opacity: 0.45;
     cursor: default;
     pointer-events: none;
+}
+
+#launch_countdown {
+    display: none;
+}
+
+#bottomBar.waiting {
+    border-color: var(--bt-gold-dim);
+    box-shadow: inset 0 0 0 1px rgba(240, 180, 41, 0.28), 0 0 18px rgba(240, 180, 41, 0.16);
+}
+
+#bottomBar.waiting #launch_details_right {
+    display: none;
+}
+
+#bottomBar.waiting #launch_countdown {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    width: 100%;
+}
+
+#launch_countdown_info {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+#launch_countdown_title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 19px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--bt-yellow);
+}
+
+#launch_countdown_title::before {
+    content: '';
+    flex: none;
+    width: 10px;
+    height: 10px;
+    background: var(--bt-gold);
+    animation: btBlink 1.4s ease-in-out infinite;
+}
+
+#launch_countdown_sub {
+    font-size: 13px;
+    white-space: nowrap;
+    color: var(--bt-text-dim);
+}
+
+#launch_countdown_units {
+    display: flex;
+    gap: 8px;
+}
+
+.cdUnit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 72px;
+    height: 48px;
+    box-sizing: border-box;
+    border: 2px solid var(--bt-gold-dim);
+    background: rgba(240, 180, 41, 0.1);
+}
+
+.cdValue {
+    font-size: 24px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--bt-yellow);
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+
+.cdLabel {
+    font-size: 11px;
+    line-height: 1;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--bt-text-dim);
 }

@@ -7,14 +7,26 @@ const { LAUNCH_STATUS_URL } = require('./apiconstants')
 const REQUEST_TIMEOUT = 8000
 const MSK_TIME_ZONE = 'Europe/Moscow'
 
-const opensAtFormat = new Intl.DateTimeFormat('ru-RU', {
-    timeZone: MSK_TIME_ZONE,
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-})
+let dateFormat
+let timeFormat
+
+function ensureFormats() {
+    if(dateFormat != null) {
+        return
+    }
+    const locale = Lang.queryJS('landing.dlAsync.dateLocale') || 'ru-RU'
+    dateFormat = new Intl.DateTimeFormat(locale, {
+        timeZone: MSK_TIME_ZONE,
+        day: 'numeric',
+        month: 'long'
+    })
+    timeFormat = new Intl.DateTimeFormat(locale, {
+        timeZone: MSK_TIME_ZONE,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+    })
+}
 
 function buildPayload(account) {
     const clientToken = ConfigManager.getClientToken()
@@ -43,19 +55,22 @@ exports.fetchStatus = async function(account) {
     }
 }
 
-exports.formatOpensAt = function(opensAt) {
-    return opensAtFormat.format(opensAt)
+exports.formatOpensDate = function(opensAt) {
+    ensureFormats()
+    return dateFormat.format(opensAt)
 }
 
-exports.formatCountdown = function(remaining) {
+exports.formatOpensTime = function(opensAt) {
+    ensureFormats()
+    return timeFormat.format(opensAt)
+}
+
+exports.splitCountdown = function(remaining) {
     const total = Math.max(0, Math.ceil(remaining / 1000))
-    const days = Math.floor(total / 86400)
-    const hours = Math.floor((total % 86400) / 3600)
-    const minutes = Math.floor((total % 3600) / 60)
-    const seconds = total % 60
-    const time = [hours, minutes, seconds].map(part => String(part).padStart(2, '0')).join(':')
-    if(days === 0) {
-        return time
+    return {
+        days: Math.floor(total / 86400),
+        hours: Math.floor((total % 86400) / 3600),
+        minutes: Math.floor((total % 3600) / 60),
+        seconds: total % 60
     }
-    return Lang.queryJS('landing.dlAsync.countdownDays', { days, time })
 }
