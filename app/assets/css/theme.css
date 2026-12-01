@@ -4198,18 +4198,6 @@ body {
     color: var(--bt-text);
 }
 
-#launchGateHint {
-    max-width: 640px;
-    padding: 10px 16px;
-    box-sizing: border-box;
-    font-size: 15px;
-    line-height: 1.45;
-    text-align: center;
-    color: var(--bt-text-dim);
-    background: rgba(85, 170, 85, 0.1);
-    border-left: 4px solid var(--bt-green);
-}
-
 .prepareLabel {
     display: none;
 }
