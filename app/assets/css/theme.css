@@ -4209,3 +4209,39 @@ body {
     background: rgba(85, 170, 85, 0.1);
     border-left: 4px solid var(--bt-green);
 }
+
+.prepareLabel {
+    display: none;
+}
+
+#landingContainer.gateClosed .playLabel {
+    display: none;
+}
+
+#landingContainer.gateClosed .prepareLabel {
+    display: inline;
+}
+
+#landingContainer.gateClosed #launch_button:not(:disabled) {
+    border-color: var(--bt-gold-dim);
+    background:
+        linear-gradient(180deg, rgba(240, 180, 41, 0.3), rgba(240, 180, 41, 0.1)),
+        linear-gradient(180deg, rgba(14, 16, 24, 0.77), rgba(8, 10, 16, 0.77));
+    box-shadow:
+        inset 4px 0 0 var(--bt-gold),
+        inset 0 1px 0 rgba(255, 255, 255, 0.25),
+        inset 0 -1px 0 rgba(240, 180, 41, 0.6);
+    animation: none;
+}
+
+#landingContainer.gateClosed #launch_button:not(:disabled):hover,
+#landingContainer.gateClosed #launch_button:not(:disabled):focus {
+    border-color: var(--bt-gold);
+    background:
+        linear-gradient(180deg, rgba(240, 180, 41, 0.42), rgba(240, 180, 41, 0.16)),
+        linear-gradient(180deg, rgba(14, 16, 24, 0.77), rgba(8, 10, 16, 0.77));
+    box-shadow:
+        inset 5px 0 0 var(--bt-yellow),
+        inset 0 1px 0 rgba(255, 255, 255, 0.4),
+        inset 0 -1px 0 rgba(240, 180, 41, 0.8);
+}
