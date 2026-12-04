@@ -20,7 +20,7 @@
     Website: https://visoftware.dev
 */
 
-const { app }              = require('@electron/remote')
+const { app, screen }      = require('@electron/remote')
 const AdmZip                = require('adm-zip')
 const child_process         = require('child_process')
 const crypto                = require('crypto')
@@ -186,6 +186,7 @@ class ProcessBuilder {
         assertNativeJavaExecutable(ConfigManager.getJavaExecutable(this.server.rawServer.id))
         fs.ensureDirSync(this.gameDir)
         this.purgeThirdPartyContent()
+        this.prepareEarlyWindow()
         const tempNativePath = path.join(os.tmpdir(), ConfigManager.getTempNativeFolder(), crypto.pseudoRandomBytes(16).toString('hex'))
         process.throwDeprecation = true
         this.setupLiteLoader()
@@ -390,6 +391,68 @@ class ProcessBuilder {
                 fs.removeSync(dir)
                 logger.info('Removed third-party entry:', dir)
             }
+        }
+    }
+
+    /**
+     * Make the early loading window of Forge use the size of the real game
+     * window. Without this Forge lays the screen out on the default canvas
+     * from fml.toml and the content ends up in a corner of a larger window.
+     */
+    prepareEarlyWindow(){
+        if(this.usingFabricLoader || !mcVersionAtLeast('1.20', this.server.rawServer.minecraftVersion)){
+            return
+        }
+
+        try {
+            const size = this._getEarlyWindowSize()
+            const wanted = {
+                earlyWindowWidth: size.width,
+                earlyWindowHeight: size.height,
+                earlyWindowMaximized: false
+            }
+
+            const file = path.join(this.gameDir, 'config', 'fml.toml')
+            const original = fs.pathExistsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+            let content = original
+
+            for(const [key, value] of Object.entries(wanted)){
+                const line = `${key} = ${value}`
+                const pattern = new RegExp(`^[ \\t]*${key}[ \\t]*=.*$`, 'm')
+                if(pattern.test(content)){
+                    content = content.replace(pattern, line)
+                } else {
+                    content += (content.length > 0 && !content.endsWith('\n') ? '\n' : '') + line + '\n'
+                }
+            }
+
+            if(content !== original){
+                fs.ensureDirSync(path.dirname(file))
+                fs.writeFileSync(file, content, 'utf8')
+            }
+            logger.info(`Early window size set to ${size.width}x${size.height}`)
+        } catch(err) {
+            logger.warn('Unable to prepare the early loading window', err)
+        }
+    }
+
+    /**
+     * Resolve the size in pixels the game window will have after launch.
+     *
+     * @returns {{width: number, height: number}} The window size.
+     */
+    _getEarlyWindowSize(){
+        if(ConfigManager.getFullscreen()){
+            const display = screen.getPrimaryDisplay()
+            const scale = display.scaleFactor || 1
+            return {
+                width: Math.round(display.size.width * scale),
+                height: Math.round(display.size.height * scale)
+            }
+        }
+        return {
+            width: Number.parseInt(ConfigManager.getGameWidth()),
+            height: Number.parseInt(ConfigManager.getGameHeight())
         }
     }
 
