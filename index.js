@@ -44,6 +44,7 @@ const LogReporter = require('./app/assets/js/logreporter')
 const { openExternal } = require('./app/assets/js/externalurl')
 
 const UPDATE_CHECK_TIMEOUT_MS = 20000
+const UPDATE_STALL_TIMEOUT_MS = 45000
 
 if(!isDev && process.argv.some(arg => /^--(?:remote-debugging|inspect|debug|js-flags)/.test(arg))) {
     app.exit(1)
@@ -961,8 +962,13 @@ if (!gotTheLock) {
                         let resolved = false
                         let hadUpdate = false
                         let checkTimer = null
+                        function armTimer(ms) {
+                            clearTimeout(checkTimer)
+                            checkTimer = setTimeout(() => onError(new Error('Update check timed out')), ms)
+                        }
                         function cleanup() {
                             clearTimeout(checkTimer)
+                            try { autoUpdater.removeListener('download-progress', onProgress) } catch { void 0 }
                             try { autoUpdater.removeListener('update-not-available', onNotAvailable) } catch { void 0 }
                             try { autoUpdater.removeListener('update-downloaded', onDownloaded) } catch { void 0 }
                             try { autoUpdater.removeListener('update-available', onUpdateAvailable) } catch { void 0 }
@@ -970,14 +976,16 @@ if (!gotTheLock) {
                         }
                         const onNotAvailable = () => { if (resolved) return; resolved = true; cleanup(); resolve({ status: 'no-update' }) }
                         const onDownloaded = (info) => { if (resolved) return; resolved = true; cleanup(); resolve({ status: 'downloaded', info }) }
-                        const onUpdateAvailable = (info) => { hadUpdate = true; clearTimeout(checkTimer) }
+                        const onUpdateAvailable = (info) => { hadUpdate = true; armTimer(UPDATE_STALL_TIMEOUT_MS) }
+                        const onProgress = () => { if (!resolved) armTimer(UPDATE_STALL_TIMEOUT_MS) }
                         const onError = (err) => { if (resolved) return; resolved = true; cleanup(); resolve({ status: 'error', error: err, hadUpdate }) }
 
                         autoUpdater.once('update-not-available', onNotAvailable)
                         autoUpdater.once('update-downloaded', onDownloaded)
                         autoUpdater.once('update-available', onUpdateAvailable)
                         autoUpdater.once('error', onError)
-                        checkTimer = setTimeout(() => onError(new Error('Update check timed out')), UPDATE_CHECK_TIMEOUT_MS)
+                        autoUpdater.on('download-progress', onProgress)
+                        armTimer(UPDATE_CHECK_TIMEOUT_MS)
 
                         // Trigger check (best-effort). If checkForUpdates rejects,
                         // the onError handler will resolve the promise.
