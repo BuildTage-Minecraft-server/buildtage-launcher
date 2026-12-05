@@ -125,7 +125,7 @@ async function loadDistribution() {
 sendSplashProgress(30, 'Проверка индекса сборки...')
 loadDistribution()
     .then(heliosDistro => {
-        logger.info('Índice de distribución cargado.')
+        logger.info('Distribution index loaded.')
         sendSplashProgress(75, 'Индекс сборки загружен')
         // call handler once
         onDistroLoad(heliosDistro)
@@ -141,10 +141,10 @@ loadDistribution()
 // Clean up temp dir incase previous launches ended unexpectedly. 
 fs.remove(path.join(os.tmpdir(), ConfigManager.getTempNativeFolder()), (err) => {
     if(err){
-        logger.warn('Error al limpiar el directorio de nativas', err)
+        logger.warn('Failed to clean the natives directory', err)
         // Removed progress update to prevent overriding 100%
     } else {
-        logger.info('Directorio de nativos limpiado.')
+        logger.info('Natives directory cleaned.')
     }
 })
 

@@ -78,6 +78,7 @@ function initAutoUpdater(event, data) {
         'User-Agent': 'BuildTage-Launcher/' + pjson.version
     }
     autoUpdater.timeout = 180000 // 3 min timeout
+    autoUpdater.disableWebInstaller = true
 
     // Set installer options to skip user/system level prompt on Windows
     if (process.platform === 'win32') {
@@ -128,6 +129,7 @@ function configureAutoUpdaterForSplash(allowPrerelease = false) {
             'User-Agent': 'BuildTage-Launcher/' + pjson.version
         }
         autoUpdater.timeout = 180000 // 3 min timeout
+        autoUpdater.disableWebInstaller = true
 
         // Hide installer prompts on Windows
         if (process.platform === 'win32') {

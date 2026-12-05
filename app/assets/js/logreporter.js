@@ -20,6 +20,8 @@ const UPLOAD_TIMEOUT_MS = 20000
 const SEND_COOLDOWN_MS = 30000
 const LEVELS = new Set(['debug', 'info', 'warn', 'error'])
 const ANSI_PATTERN = /\u001b\[[0-9;]*m/g
+const LOGGER_LEVEL_PATTERN = /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[(debug|info|warn|error)\] /
+const LOGGER_ENTRY_BREAK = /\n(?=\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[(?:debug|info|warn|error)\] )/
 
 const REDACTIONS = [
     [/(--(?:accessToken|session)['",\s]+)[^\s'",\]]+/g, '$1<redacted>'],
@@ -80,15 +82,24 @@ function append(text) {
     }
 }
 
-function formatLine(source, level, message, time) {
-    const raw = String(message).slice(0, MAX_ENTRY_LENGTH * 4)
-    const text = redact(raw).slice(0, MAX_ENTRY_LENGTH).trimEnd()
+function formatEntry(source, level, part, time) {
+    const logged = LOGGER_LEVEL_PATTERN.exec(part)
+    const effectiveLevel = logged != null ? logged[1] : level
+    const text = part.replace(LOGGER_LEVEL_PATTERN, '').slice(0, MAX_ENTRY_LENGTH).trimEnd()
     if(text.length === 0) {
         return ''
     }
     const stamp = new Date(Number.isFinite(time) ? time : Date.now()).toISOString()
-    const tag = LEVELS.has(level) ? level.toUpperCase() : 'INFO'
+    const tag = LEVELS.has(effectiveLevel) ? effectiveLevel.toUpperCase() : 'INFO'
     return `${stamp} [${String(source).slice(0, 32)}] [${tag}] ${text}\n`
+}
+
+function formatLine(source, level, message, time) {
+    const raw = String(message).slice(0, MAX_ENTRY_LENGTH * 4)
+    return redact(raw)
+        .split(LOGGER_ENTRY_BREAK)
+        .map(part => formatEntry(source, level, part, time))
+        .join('')
 }
 
 function record(source, level, message) {

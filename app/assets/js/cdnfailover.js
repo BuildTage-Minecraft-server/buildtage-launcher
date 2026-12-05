@@ -9,12 +9,16 @@ const { CDN_URL, CDN_MIRROR_URLS, DISTRO_AUTH_HEADERS } = require('./apiconstant
 
 const logger = LoggerUtil.getLogger('CdnFailover')
 
-const INDEX_TIMEOUT_MS = 8000
-const PROBE_TIMEOUT_MS = 5000
+const INDEX_TIMEOUT_MS = 10000
+const SELECTION_TTL_MS = 5 * 60 * 1000
 const DISTRO_FILE = 'distribution.json'
+const SELECTION_FILE = 'cdn-origin.json'
 
 const indexUrl = new URL(CDN_URL)
 const primaryOrigin = indexUrl.origin
+
+let selection = null
+let pending = null
 
 function toOrigin(value) {
     try {
@@ -44,6 +48,10 @@ function distroPath() {
     return path.join(ConfigManager.getLauncherDirectory(), DISTRO_FILE)
 }
 
+function selectionPath() {
+    return path.join(ConfigManager.getLauncherDirectory(), SELECTION_FILE)
+}
+
 function rewriteOrigins(node, target, origins) {
     if (typeof node === 'string') {
         for (const origin of origins) {
@@ -66,22 +74,8 @@ function rewriteOrigins(node, target, origins) {
     return node
 }
 
-async function probe(origin) {
-    try {
-        const res = await got.head(`${origin}${indexUrl.pathname}`, {
-            headers: headersFor(origin),
-            timeout: { request: PROBE_TIMEOUT_MS },
-            retry: 0,
-            throwHttpErrors: false
-        })
-        return res.statusCode >= 200 && res.statusCode < 300
-    } catch (err) {
-        logger.warn(`${origin} is unreachable: ${err.code || err.message}`)
-        return false
-    }
-}
-
 async function fetchIndex(origin) {
+    const started = Date.now()
     const res = await got(`${origin}${indexUrl.pathname}`, {
         headers: headersFor(origin),
         timeout: { request: INDEX_TIMEOUT_MS },
@@ -91,6 +85,7 @@ async function fetchIndex(origin) {
     if (res.body == null || !Array.isArray(res.body.servers)) {
         throw new Error('Malformed distribution index')
     }
+    logger.info(`Distribution index received from ${origin} in ${Date.now() - started} ms`)
     return res.body
 }
 
@@ -98,13 +93,66 @@ async function writeDistro(distribution) {
     await fs.outputFile(distroPath(), JSON.stringify(distribution, null, 2))
 }
 
-async function findReachableOrigin() {
-    for (const origin of knownOrigins()) {
-        if (await probe(origin)) {
-            return origin
+async function readStoredSelection() {
+    try {
+        const stored = await fs.readJson(selectionPath())
+        const fresh = stored != null && Date.now() - stored.time < SELECTION_TTL_MS
+        if (fresh && knownOrigins().includes(stored.origin)) {
+            return { origin: stored.origin, index: null, time: stored.time }
         }
+    } catch {
+        void 0
     }
     return null
+}
+
+async function storeSelection(result) {
+    try {
+        await fs.outputJson(selectionPath(), { origin: result.origin, time: result.time })
+    } catch {
+        void 0
+    }
+}
+
+async function selectOrigin() {
+    for (const origin of knownOrigins()) {
+        try {
+            const index = await fetchIndex(origin)
+            const result = { origin, index, time: Date.now() }
+            await storeSelection(result)
+            return result
+        } catch (err) {
+            logger.warn(`${origin} did not deliver the distribution index: ${err.message}`)
+        }
+    }
+    logger.warn('No CDN origin delivered the distribution index')
+    return null
+}
+
+function resolveSelection(force) {
+    if (!force && selection != null && Date.now() - selection.time < SELECTION_TTL_MS) {
+        return Promise.resolve(selection)
+    }
+    if (pending == null) {
+        pending = (force ? Promise.resolve(null) : readStoredSelection())
+            .then(stored => stored != null ? stored : selectOrigin())
+            .then(result => {
+                selection = result
+                return result
+            })
+            .finally(() => {
+                pending = null
+            })
+    }
+    return pending
+}
+
+function pointDistroAt(origin) {
+    if (typeof DistroAPI.remoteUrl === 'string') {
+        DistroAPI.remoteUrl = `${origin}${indexUrl.pathname}`
+    } else if (origin !== primaryOrigin) {
+        logger.warn('DistributionAPI does not expose remoteUrl, the index will still be requested from the primary origin')
+    }
 }
 
 async function prepareIndex() {
@@ -112,13 +160,16 @@ async function prepareIndex() {
         return false
     }
     try {
-        const origin = await findReachableOrigin()
-        if (origin == null || origin === primaryOrigin) {
+        const result = await resolveSelection(true)
+        if (result == null) {
             return false
         }
-        const index = await fetchIndex(origin)
-        await writeDistro(rewriteOrigins(index, origin, knownOrigins()))
-        logger.info(`Distribution index refreshed from ${origin}`)
+        pointDistroAt(result.origin)
+        if (result.origin === primaryOrigin || result.index == null) {
+            return false
+        }
+        await writeDistro(rewriteOrigins(result.index, result.origin, knownOrigins()))
+        logger.info(`Distribution index refreshed from ${result.origin}`)
         return true
     } catch (err) {
         logger.warn('Unable to refresh the distribution index from a mirror', err)
@@ -134,17 +185,16 @@ async function routeDownloads() {
     if (!await fs.pathExists(file)) {
         return false
     }
-    const origins = knownOrigins()
-    const target = await findReachableOrigin()
-    if (target == null) {
+    const result = await resolveSelection(false)
+    if (result == null) {
         logger.warn('No CDN origin is reachable')
         return false
     }
     const distribution = await fs.readJson(file)
-    const rewritten = rewriteOrigins(distribution, target, origins)
+    const rewritten = rewriteOrigins(distribution, result.origin, knownOrigins())
     if (JSON.stringify(rewritten) !== JSON.stringify(distribution)) {
         await writeDistro(rewritten)
-        logger.info(`Downloads are routed through ${target}`)
+        logger.info(`Downloads are routed through ${result.origin}`)
     }
     return true
 }
@@ -154,11 +204,11 @@ async function resolveUpdateFeed() {
         return null
     }
     try {
-        const origin = await findReachableOrigin()
-        if (origin == null || origin === primaryOrigin) {
+        const result = await resolveSelection(false)
+        if (result == null || result.origin === primaryOrigin) {
             return null
         }
-        return { provider: 'generic', url: `${origin}/launcher/` }
+        return { provider: 'generic', url: `${result.origin}/launcher/` }
     } catch (err) {
         logger.warn('Unable to resolve the update feed', err)
         return null
