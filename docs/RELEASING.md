@@ -23,7 +23,7 @@ Use `--dry-run` to print the plan without changing anything. A release can also 
 The tag starts the Release workflow. It first checks that the tag equals `v<version>` from `package.json`. Then it builds the installers for Windows, macOS and Linux in parallel. If any build fails, nothing is published and the failed jobs can be re-run from the Actions tab. When all builds pass, the Windows installer is signed (see [Windows code signing](#windows-code-signing)) and two independent jobs publish the result:
 
 - **GitHub release.** The installers are attached to a release with generated notes. A version with a prerelease suffix, for example `1.3.0-canary.1`, is marked as a pre-release.
-- **Cloudflare R2.** The installers and the update manifests are uploaded to the `launcher/` folder of the bucket. The manifests go last, so a client never sees an update whose files are not there yet.
+- **Cloudflare R2.** The installers and the update manifests are uploaded to the `launcher/` folder of the bucket. The manifests go last, so a client never sees an update whose files are not there yet. Afterwards the installers and block maps of earlier versions in the same channel are deleted, except for the newest `X.Y.0` release, which the website links to. The bucket therefore holds the current release of each channel plus that one.
 
 If a run fails because of a GitHub outage (a runner that was never assigned, a failed checkout, an interrupted artifact transfer or an API error), the [Auto rerun workflow](../.github/workflows/auto-rerun.yml) restarts only the failed jobs after a short pause. It gives up after three attempts in total and ignores real failures such as a broken build, so a genuine bug is never retried in a loop. Network heavy steps (`npm ci` and the GitHub release upload) also retry on their own.
 
@@ -41,7 +41,7 @@ The channel follows the prerelease suffix of the version. The launcher offers th
 | `1.3.0-canary.1` | `canary.yml`, `canary-mac.yml`, `canary-linux.yml`, `canary-linux-arm64.yml` | canary |
 | `1.3.0-nightly.5` | `nightly.yml`, `nightly-mac.yml`, `nightly-linux.yml`, `nightly-linux-arm64.yml` | nightly |
 
-Old versions stay in the bucket, which lets clients download only the changed blocks of an update.
+Only the current release of each channel and the newest `X.Y.0` release are kept in the bucket, so every update downloads the full installer.
 
 ## Setup
 

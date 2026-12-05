@@ -201,6 +201,9 @@ jobs:
     needs: [prepare, build, sign-windows]
     runs-on: ubuntu-latest
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
       - name: Download build output
         uses: actions/download-artifact@v8
         with:
@@ -237,6 +240,7 @@ jobs:
             name="$(basename "$manifest")"
             aws s3 cp "$manifest" "s3://${R2_BUCKET}/launcher/${name/latest/$CHANNEL}" --endpoint-url "$endpoint" --cache-control "no-cache"
           done
+          R2_ENDPOINT="$endpoint" VERSION="${GITHUB_REF_NAME#v}" node scripts/prune-r2.js
 
   publish-github:
     name: Publish GitHub release
