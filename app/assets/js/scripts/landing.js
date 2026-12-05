@@ -53,7 +53,7 @@ const DiscordWrapper          = require('./assets/js/discordwrapper')
 const SkinHead                = require('./assets/js/skinhead')
 const ProcessBuilder          = require('./assets/js/processbuilder')
 const LaunchSchedule          = require('./assets/js/launchschedule')
-const { routeDownloads }       = require('./assets/js/cdnfailover')
+const { prepareIndex, routeDownloads } = require('./assets/js/cdnfailover')
 const { features } = require('process')
 
 // Launch Elements
@@ -1129,6 +1129,7 @@ async function dlAsync(login = true) {
     let distro
 
     try {
+        await prepareIndex()
         distro = await DistroAPI.refreshDistributionOrFallback()
         onDistroRefresh(distro)
     } catch(err) {

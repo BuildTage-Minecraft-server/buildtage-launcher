@@ -98,22 +98,32 @@ async function writeDistro(distribution) {
     await fs.outputFile(distroPath(), JSON.stringify(distribution, null, 2))
 }
 
-async function restoreIndex() {
+async function findReachableOrigin() {
+    for (const origin of knownOrigins()) {
+        if (await probe(origin)) {
+            return origin
+        }
+    }
+    return null
+}
+
+async function prepareIndex() {
     if (!isActive()) {
         return false
     }
-    const origins = knownOrigins()
-    for (const origin of origins.filter(entry => entry !== primaryOrigin)) {
-        try {
-            const index = await fetchIndex(origin)
-            await writeDistro(rewriteOrigins(index, origin, origins))
-            logger.info(`Distribution index restored from ${origin}`)
-            return true
-        } catch (err) {
-            logger.warn(`Unable to load the distribution index from ${origin}`, err)
+    try {
+        const origin = await findReachableOrigin()
+        if (origin == null || origin === primaryOrigin) {
+            return false
         }
+        const index = await fetchIndex(origin)
+        await writeDistro(rewriteOrigins(index, origin, knownOrigins()))
+        logger.info(`Distribution index refreshed from ${origin}`)
+        return true
+    } catch (err) {
+        logger.warn('Unable to refresh the distribution index from a mirror', err)
+        return false
     }
-    return false
 }
 
 async function routeDownloads() {
@@ -125,13 +135,7 @@ async function routeDownloads() {
         return false
     }
     const origins = knownOrigins()
-    let target = null
-    for (const origin of origins) {
-        if (await probe(origin)) {
-            target = origin
-            break
-        }
-    }
+    const target = await findReachableOrigin()
     if (target == null) {
         logger.warn('No CDN origin is reachable')
         return false
@@ -146,6 +150,6 @@ async function routeDownloads() {
 }
 
 module.exports = {
-    restoreIndex,
+    prepareIndex,
     routeDownloads
 }

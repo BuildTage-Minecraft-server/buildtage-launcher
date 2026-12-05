@@ -30,7 +30,7 @@ require('./logforwarder')
 const ConfigManager  = require('./configmanager')
 const { DistroAPI }  = require('./distromanager')
 const LangLoader     = require('./langloader')
-const { restoreIndex } = require('./cdnfailover')
+const { prepareIndex } = require('./cdnfailover')
 const { LoggerUtil } = require('@visoftware/vis-launcher-core')
 const { ipcRenderer } = require('electron')
 /* eslint-disable no-unused-vars */
@@ -117,15 +117,8 @@ function onDistroLoad(data){
 }
 
 async function loadDistribution() {
-    try {
-        return await DistroAPI.getDistribution()
-    } catch (err) {
-        logger.warn('Failed to load distribution index from the primary CDN', err)
-        if (!await restoreIndex()) {
-            throw err
-        }
-        return DistroAPI.getDistribution()
-    }
+    await prepareIndex()
+    return DistroAPI.getDistribution()
 }
 
 // Ensure Distribution is downloaded and cached.
