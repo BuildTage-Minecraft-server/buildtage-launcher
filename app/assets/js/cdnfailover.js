@@ -149,7 +149,24 @@ async function routeDownloads() {
     return true
 }
 
+async function resolveUpdateFeed() {
+    if (!isActive()) {
+        return null
+    }
+    try {
+        const origin = await findReachableOrigin()
+        if (origin == null || origin === primaryOrigin) {
+            return null
+        }
+        return { provider: 'generic', url: `${origin}/launcher/` }
+    } catch (err) {
+        logger.warn('Unable to resolve the update feed', err)
+        return null
+    }
+}
+
 module.exports = {
     prepareIndex,
-    routeDownloads
+    routeDownloads,
+    resolveUpdateFeed
 }

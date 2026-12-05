@@ -36,11 +36,14 @@ const { pathToFileURL, fileURLToPath } = require('url')
 const LangLoader = require('./app/assets/js/langloader')
 const ConfigManager = require('./app/assets/js/configmanager')
 const { DistroAPI } = require('./app/assets/js/distromanager')
+const { resolveUpdateFeed } = require('./app/assets/js/cdnfailover')
 const ModStoreManager = require('./app/assets/js/modstoremanager')
 const pjson = require('./package.json')
 const { Client: DiscordRPCClient } = require('@visoftware/discord-rpc')
 const LogReporter = require('./app/assets/js/logreporter')
 const { openExternal } = require('./app/assets/js/externalurl')
+
+const UPDATE_CHECK_TIMEOUT_MS = 20000
 
 if(!isDev && process.argv.some(arg => /^--(?:remote-debugging|inspect|debug|js-flags)/.test(arg))) {
     app.exit(1)
@@ -957,7 +960,9 @@ if (!gotTheLock) {
                         // Resolve values: { status: 'no-update' } | { status: 'downloaded', info } | { status: 'error', error, hadUpdate?: boolean }
                         let resolved = false
                         let hadUpdate = false
+                        let checkTimer = null
                         function cleanup() {
+                            clearTimeout(checkTimer)
                             try { autoUpdater.removeListener('update-not-available', onNotAvailable) } catch { void 0 }
                             try { autoUpdater.removeListener('update-downloaded', onDownloaded) } catch { void 0 }
                             try { autoUpdater.removeListener('update-available', onUpdateAvailable) } catch { void 0 }
@@ -965,13 +970,14 @@ if (!gotTheLock) {
                         }
                         const onNotAvailable = () => { if (resolved) return; resolved = true; cleanup(); resolve({ status: 'no-update' }) }
                         const onDownloaded = (info) => { if (resolved) return; resolved = true; cleanup(); resolve({ status: 'downloaded', info }) }
-                        const onUpdateAvailable = (info) => { hadUpdate = true }
+                        const onUpdateAvailable = (info) => { hadUpdate = true; clearTimeout(checkTimer) }
                         const onError = (err) => { if (resolved) return; resolved = true; cleanup(); resolve({ status: 'error', error: err, hadUpdate }) }
 
                         autoUpdater.once('update-not-available', onNotAvailable)
                         autoUpdater.once('update-downloaded', onDownloaded)
                         autoUpdater.once('update-available', onUpdateAvailable)
                         autoUpdater.once('error', onError)
+                        checkTimer = setTimeout(() => onError(new Error('Update check timed out')), UPDATE_CHECK_TIMEOUT_MS)
 
                         // Trigger check (best-effort). If checkForUpdates rejects,
                         // the onError handler will resolve the promise.
@@ -985,6 +991,10 @@ if (!gotTheLock) {
                     // Wait for update resolution. In dev mode skip blocking.
                     let updateResult = { status: 'no-update' }
                     if (!isDev) {
+                        const feed = await resolveUpdateFeed()
+                        if (feed != null) {
+                            try { autoUpdater.setFeedURL(feed) } catch (err) { console.error('Failed to switch the update feed', err) }
+                        }
                         updateResult = await waitForUpdateResolution()
                     } else {
                         // Dev env, still allow auto-updater to run in background but don't block boot.
