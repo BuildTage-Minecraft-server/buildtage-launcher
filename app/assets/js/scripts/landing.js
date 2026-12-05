@@ -53,6 +53,7 @@ const DiscordWrapper          = require('./assets/js/discordwrapper')
 const SkinHead                = require('./assets/js/skinhead')
 const ProcessBuilder          = require('./assets/js/processbuilder')
 const LaunchSchedule          = require('./assets/js/launchschedule')
+const { routeDownloads }       = require('./assets/js/cdnfailover')
 const { features } = require('process')
 
 // Launch Elements
@@ -1148,6 +1149,8 @@ async function dlAsync(login = true) {
     setLaunchDetails(Lang.queryJS('landing.dlAsync.pleaseWait'))
     toggleLaunchArea(true)
     setLaunchPercentage(0, 100)
+
+    await routeDownloads()
 
     const authHeaders = require('./assets/js/apiconstants').DISTRO_AUTH_HEADERS
     const fullRepairModule = new FullRepair(

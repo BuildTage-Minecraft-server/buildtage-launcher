@@ -23,6 +23,7 @@
 exports.API_BASE_URL = 'https://auth.nekrasovdev.space'
 exports.MAINWEBSITE_URL = 'https://nekrasovdev.space'
 exports.CDN_URL = 'https://cdn.nekrasovdev.space/distribution.json'
+exports.CDN_MIRROR_URLS = ['https://cbofilesmc.dpdns.org/distribution.json']
 exports.AUTH_BASE_URL = 'https://auth.nekrasovdev.space'
 exports.ACCOUNT_URL = 'https://auth.nekrasovdev.space/web/user'
 exports.ACCOUNT_API_URL = 'https://account.nekrasovdev.space'
