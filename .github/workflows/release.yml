@@ -264,6 +264,8 @@ jobs:
           CLOUDRU_BUCKET: ${{ secrets.CLOUDRU_BUCKET }}
           CLOUDRU_REGION: ${{ vars.CLOUDRU_REGION || 'ru-central-1' }}
           CHANNEL: ${{ needs.prepare.outputs.channel }}
+          AWS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+          NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
         run: |
           set -euo pipefail
           if [ -z "$CLOUDRU_ACCESS_KEY_ID" ] || [ -z "$CLOUDRU_SECRET_ACCESS_KEY" ] || [ -z "$CLOUDRU_BUCKET" ]; then
