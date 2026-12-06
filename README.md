@@ -31,7 +31,6 @@ It is built with Electron and is a heavily modified fork of [VIS Launcher](https
 - Drop-in mods and shader packs management per server
 - Fabric, NeoForge and Forge support, see the [loader support list](./LoaderSupportList.md)
 - Per server memory settings, auto connect and detached launch options
-- Scheduled launch window: files can be pre-installed at any time, the game starts at the opening time set in Moscow time (MSK), and server admins can start it earlier
 
 **Launcher**
 - Automatic launcher updates with differential downloads

@@ -52,7 +52,6 @@ const {
 const DiscordWrapper          = require('./assets/js/discordwrapper')
 const SkinHead                = require('./assets/js/skinhead')
 const ProcessBuilder          = require('./assets/js/processbuilder')
-const LaunchSchedule          = require('./assets/js/launchschedule')
 const { prepareIndex, routeDownloads } = require('./assets/js/cdnfailover')
 const { features } = require('process')
 
@@ -62,13 +61,6 @@ const launch_details          = document.getElementById('launch_details')
 const launch_progress         = document.getElementById('launch_progress')
 const launch_progress_label   = document.getElementById('launch_progress_label')
 const launch_details_text     = document.getElementById('launch_details_text')
-const landing_container       = document.getElementById('landingContainer')
-const launch_bar              = document.getElementById('bottomBar')
-const launch_gate_date        = document.getElementById('launchGateDate')
-const gate_days               = document.getElementById('gateDays')
-const gate_hours              = document.getElementById('gateHours')
-const gate_minutes            = document.getElementById('gateMinutes')
-const gate_seconds            = document.getElementById('gateSeconds')
 const server_selection_button = document.getElementById('server_selection_button')
 const modsButton = document.getElementById('modsButton')
 const user_text               = document.getElementById('user_text')
@@ -110,20 +102,6 @@ function setLaunchPercentage(percent){
     launch_progress.setAttribute('max', 100)
     launch_progress.setAttribute('value', percent)
     launch_progress_label.innerHTML = percent + '%'
-}
-
-function setLaunchWaiting(waiting){
-    launch_bar.classList.toggle('waiting', waiting)
-}
-
-function playServerClosedSound(){
-    try {
-        const sound = new Audio('assets/sounds/server-closed.wav')
-        sound.volume = 0.5
-        sound.play().catch(err => loggerLanding.warn('Unable to play the server closed sound.', err))
-    } catch(err) {
-        loggerLanding.warn('Unable to play the server closed sound.', err)
-    }
 }
 
 /**
@@ -747,71 +725,7 @@ setInterval(() => {
 }, LEADERBOARD_POLL_MS)
 setInterval(updateLeaderboardSeason, 1000)
 
-const LAUNCH_GATE_POLL_MS = 30000
-let launchGateOpensAt = null
-let launchGateClockOffset = 0
-let launchGateBusy = false
-
-function setLaunchGateClosed(closed) {
-    landing_container.classList.toggle('gateClosed', closed)
-    landing_container.classList.toggle('gateOpen', !closed)
-    if(!closed) {
-        startLeaderboard()
-    }
-}
-
-function renderLaunchGate(remaining) {
-    const parts = LaunchSchedule.splitCountdown(remaining)
-    const pad = value => String(value).padStart(2, '0')
-    gate_days.textContent = pad(parts.days)
-    gate_hours.textContent = pad(parts.hours)
-    gate_minutes.textContent = pad(parts.minutes)
-    gate_seconds.textContent = pad(parts.seconds)
-}
-
-async function refreshLaunchGate() {
-    if(launchGateBusy) {
-        return
-    }
-    launchGateBusy = true
-    try {
-        const status = await LaunchSchedule.fetchStatus(null)
-        if(status.open) {
-            launchGateOpensAt = null
-            setLaunchGateClosed(false)
-            return
-        }
-        launchGateOpensAt = status.opensAt
-        launchGateClockOffset = status.clockOffset
-        launch_gate_date.textContent = Lang.queryJS('landing.dlAsync.gateOpens', {
-            date: LaunchSchedule.formatOpensDate(status.opensAt),
-            time: LaunchSchedule.formatOpensTime(status.opensAt)
-        })
-        renderLaunchGate(status.opensAt - (Date.now() + status.clockOffset))
-        setLaunchGateClosed(true)
-    } catch(err) {
-        loggerLanding.warn('Unable to read the launch schedule for the start screen.', err)
-        if(launchGateOpensAt == null) {
-            setLaunchGateClosed(false)
-        }
-    } finally {
-        launchGateBusy = false
-    }
-}
-
-setInterval(() => {
-    if(launchGateOpensAt == null) {
-        return
-    }
-    const remaining = launchGateOpensAt - (Date.now() + launchGateClockOffset)
-    if(remaining <= 0) {
-        refreshLaunchGate()
-        return
-    }
-    renderLaunchGate(remaining)
-}, 1000)
-setInterval(refreshLaunchGate, LAUNCH_GATE_POLL_MS)
-refreshLaunchGate()
+setTimeout(startLeaderboard, 0)
 
 // Update Mojang Status Color
 const refreshMojangStatuses = async function(){
@@ -1068,55 +982,6 @@ let hasRPC = false
 const GAME_JOINED_REGEX = /\[.+\]: Sound engine started/
 const GAME_LAUNCH_REGEX = /^\[.+\]: (?:MinecraftForge .+ Initialized|ModLauncher .+ starting: .+|Loading Minecraft .+ with Fabric Loader .+)$/
 const MIN_LINGER = 5000
-const LAUNCH_POLL_INTERVAL = 30000
-
-async function waitForLaunchWindow(logger) {
-    const account = ConfigManager.getSelectedAccount()
-    let status
-    try {
-        status = await LaunchSchedule.fetchStatus(account)
-    } catch(err) {
-        logger.error('Unable to read the launch schedule.', err)
-        const reason = err.response != null ? `HTTP ${err.response.statusCode}` : (err.code || err.message)
-        showLaunchFailure(
-            Lang.queryJS('landing.dlAsync.errorDuringLaunchTitle'),
-            Lang.queryJS('landing.dlAsync.scheduleCheckFailed', { reason })
-        )
-        return false
-    }
-    if(status.open || status.admin) {
-        return true
-    }
-
-    logger.info('Server is not open yet, waiting for the launch window.')
-    setLaunchPercentage(100)
-    setLaunchWaiting(true)
-    playServerClosedSound()
-    let nextPoll = Date.now() + LAUNCH_POLL_INTERVAL
-
-    try {
-        while(!status.open && !status.admin) {
-            const remaining = status.opensAt - (Date.now() + status.clockOffset)
-            if(remaining > 0 && Date.now() < nextPoll) {
-                await new Promise(resolve => setTimeout(resolve, 1000))
-                continue
-            }
-            nextPoll = Date.now() + LAUNCH_POLL_INTERVAL
-            try {
-                status = await LaunchSchedule.fetchStatus(status.adminError ? account : null)
-            } catch(err) {
-                logger.warn('Unable to refresh the launch schedule.', err)
-                if(remaining <= 0) {
-                    return true
-                }
-            }
-        }
-    } finally {
-        setLaunchWaiting(false)
-    }
-    return true
-}
-
 async function dlAsync(login = true) {
 
     // Login parameter is temporary for debug purposes. Allows testing the validation/downloads without
@@ -1213,10 +1078,6 @@ async function dlAsync(login = true) {
     remote.getCurrentWindow().setProgressBar(-1)
 
     fullRepairModule.destroyReceiver()
-
-    if(login && !await waitForLaunchWindow(loggerLaunchSuite)) {
-        return
-    }
 
     setLaunchDetails(Lang.queryJS('landing.dlAsync.preparingToLaunch'))
 
