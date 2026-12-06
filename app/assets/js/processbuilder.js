@@ -39,6 +39,7 @@ const disableHttpd         = localStorage.getItem('disableHttpd')
 const authlibDebug          = localStorage.getItem('authlibDebug')
 const { AUTH_BASE_URL }     = require('./apiconstants')
 const { startInjectionGuard } = require('./injectionguard')
+const { routeUrl }          = require('./cdnfailover')
 
 
 
@@ -187,6 +188,7 @@ class ProcessBuilder {
         fs.ensureDirSync(this.gameDir)
         this.purgeThirdPartyContent()
         this.prepareEarlyWindow()
+        this.prepareChromiumMirror()
         const tempNativePath = path.join(os.tmpdir(), ConfigManager.getTempNativeFolder(), crypto.pseudoRandomBytes(16).toString('hex'))
         process.throwDeprecation = true
         this.setupLiteLoader()
@@ -433,6 +435,30 @@ class ProcessBuilder {
             logger.info(`Early window size set to ${size.width}x${size.height}`)
         } catch(err) {
             logger.warn('Unable to prepare the early loading window', err)
+        }
+    }
+
+    prepareChromiumMirror(){
+        try {
+            const file = path.join(this.gameDir, 'config', 'mcef', 'mcef.properties')
+            if(!fs.pathExistsSync(file)){
+                return
+            }
+
+            const original = fs.readFileSync(file, 'utf8')
+            const pattern = /^([ \t]*download-mirror[ \t]*[=:][ \t]*)(.*?)[ \t]*$/m
+            const content = original.replace(pattern, (line, prefix, value) => {
+                const current = value.replace(/\\(.)/g, '$1')
+                const routed = routeUrl(current)
+                return routed === current ? line : prefix + routed.replace(/[\\:=#!]/g, char => `\\${char}`)
+            })
+
+            if(content !== original){
+                fs.writeFileSync(file, content, 'utf8')
+                logger.info('Chromium runtime mirror follows the active CDN origin')
+            }
+        } catch(err) {
+            logger.warn('Unable to prepare the Chromium runtime mirror', err)
         }
     }
 

@@ -70,6 +70,8 @@ aws s3 sync site "s3://${R2_BUCKET}" --delete --exclude "distribution.json" --ex
 
 The launcher requests the distribution index from the primary CDN first. If that request fails or takes longer than ten seconds, it tries each address in `CDN_MIRROR_URLS` in order and keeps the first one that answers for five minutes. Downloads and launcher updates then use the same origin.
 
+Before the game starts, the launcher also points `download-mirror` in `config/mcef/mcef.properties` at the selected origin, so the Chromium runtime that MCEF downloads comes from the same mirror as the rest of the files. The mirror therefore has to contain the `java-cef-builds/` folder of the distribution.
+
 A mirror has to be a full copy of the bucket with identical object paths, because the launcher only replaces the host name of every URL. For the Cloud.ru bucket this means the bucket needs a domain name, which makes its objects available at `https://<domain>.s3.cloud.ru/<key>`, and a policy that allows public `s3:GetObject`.
 
 ## Windows code signing

@@ -199,6 +199,13 @@ async function routeDownloads() {
     return true
 }
 
+function routeUrl(value) {
+    if (!isActive() || selection == null || typeof value !== 'string') {
+        return value
+    }
+    return rewriteOrigins(value, selection.origin, knownOrigins())
+}
+
 async function resolveUpdateFeed() {
     if (!isActive()) {
         return null
@@ -218,5 +225,6 @@ async function resolveUpdateFeed() {
 module.exports = {
     prepareIndex,
     routeDownloads,
+    routeUrl,
     resolveUpdateFeed
 }
