@@ -24,6 +24,7 @@ The tag starts the Release workflow. It first checks that the tag equals `v<vers
 
 - **GitHub release.** The installers are attached to a release with generated notes. A version with a prerelease suffix, for example `1.3.0-canary.1`, is marked as a pre-release.
 - **Cloudflare R2.** The installers and the update manifests are uploaded to the `launcher/` folder of the bucket. The manifests go last, so a client never sees an update whose files are not there yet. Afterwards the installers and block maps of earlier versions in the same channel are deleted, except for the newest `X.Y.0` release, which the website links to. The bucket therefore holds the current release of each channel plus that one.
+- **Cloud.ru mirror.** The same files are uploaded to the `launcher/` folder of an Evolution Object Storage bucket. The job is skipped with a warning while its secrets are not set.
 
 If a run fails because of a GitHub outage (a runner that was never assigned, a failed checkout, an interrupted artifact transfer or an API error), the [Auto rerun workflow](../.github/workflows/auto-rerun.yml) restarts only the failed jobs after a short pause. It gives up after three attempts in total and ignores real failures such as a broken build, so a genuine bug is never retried in a loop. Network heavy steps (`npm ci` and the GitHub release upload) also retry on their own.
 
@@ -53,12 +54,23 @@ The Release workflow needs these repository secrets:
 | `R2_ACCESS_KEY_ID` | Access key of an R2 API token with write access to the bucket |
 | `R2_SECRET_ACCESS_KEY` | Secret key of the same token |
 | `R2_BUCKET` | Bucket name |
+| `CLOUDRU_ACCESS_KEY_ID` | Access key of a Cloud.ru S3 key with write access to the mirror bucket (optional) |
+| `CLOUDRU_SECRET_ACCESS_KEY` | Secret key of the same key (optional) |
+| `CLOUDRU_BUCKET` | Mirror bucket name (optional) |
+
+The optional repository variable `CLOUDRU_REGION` overrides the default region `ru-central-1` of the Cloud.ru S3 endpoint.
 
 The bucket is shared with the BuildTage distribution repository. Its publish step runs `aws s3 sync --delete` on the bucket root, so it has to skip the launcher folder. Otherwise the next distribution publish removes the launcher files:
 
 ```bash
 aws s3 sync site "s3://${R2_BUCKET}" --delete --exclude "distribution.json" --exclude "launcher/*"
 ```
+
+## Mirror
+
+The launcher requests the distribution index from the primary CDN first. If that request fails or takes longer than ten seconds, it tries each address in `CDN_MIRROR_URLS` in order and keeps the first one that answers for five minutes. Downloads and launcher updates then use the same origin.
+
+A mirror has to be a full copy of the bucket with identical object paths, because the launcher only replaces the host name of every URL. For the Cloud.ru bucket this means the bucket needs a domain name, which makes its objects available at `https://<domain>.s3.cloud.ru/<key>`, and a policy that allows public `s3:GetObject`.
 
 ## Windows code signing
 

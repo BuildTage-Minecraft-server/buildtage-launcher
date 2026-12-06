@@ -242,6 +242,52 @@ jobs:
           done
           R2_ENDPOINT="$endpoint" VERSION="${GITHUB_REF_NAME#v}" node scripts/prune-r2.js
 
+  publish-cloudru:
+    name: Publish to Cloud.ru
+    needs: [prepare, build, sign-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Download build output
+        uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: release
+          merge-multiple: true
+
+      - name: Upload to Cloud.ru
+        env:
+          CLOUDRU_ACCESS_KEY_ID: ${{ secrets.CLOUDRU_ACCESS_KEY_ID }}
+          CLOUDRU_SECRET_ACCESS_KEY: ${{ secrets.CLOUDRU_SECRET_ACCESS_KEY }}
+          CLOUDRU_BUCKET: ${{ secrets.CLOUDRU_BUCKET }}
+          CLOUDRU_REGION: ${{ vars.CLOUDRU_REGION || 'ru-central-1' }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDRU_ACCESS_KEY_ID" ] || [ -z "$CLOUDRU_SECRET_ACCESS_KEY" ] || [ -z "$CLOUDRU_BUCKET" ]; then
+            echo "::warning::Cloud.ru is not configured, the mirror upload is skipped"
+            exit 0
+          fi
+          export AWS_ACCESS_KEY_ID="$CLOUDRU_ACCESS_KEY_ID"
+          export AWS_SECRET_ACCESS_KEY="$CLOUDRU_SECRET_ACCESS_KEY"
+          export AWS_DEFAULT_REGION="$CLOUDRU_REGION"
+          export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+          export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+          endpoint="https://s3.cloud.ru"
+          aws configure set default.s3.multipart_threshold 512MB
+          for attempt in 1 2 3; do
+            aws s3 sync release "s3://${CLOUDRU_BUCKET}/launcher" --endpoint-url "$endpoint" --exclude "latest*.yml" --cache-control "public, max-age=3600" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep $((attempt * 10))
+          done
+          for manifest in release/latest*.yml; do
+            name="$(basename "$manifest")"
+            aws s3 cp "$manifest" "s3://${CLOUDRU_BUCKET}/launcher/${name/latest/$CHANNEL}" --endpoint-url "$endpoint" --cache-control "no-cache"
+          done
+          R2_BUCKET="$CLOUDRU_BUCKET" R2_ENDPOINT="$endpoint" VERSION="${GITHUB_REF_NAME#v}" node scripts/prune-r2.js
+
   publish-github:
     name: Publish GitHub release
     needs: [prepare, build, sign-windows]
